@@ -94,6 +94,7 @@
 <script src="tooltip.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id);
 
 const ICON_FETCH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
@@ -229,6 +230,21 @@ async function load() {
   await detectHw();
 }
 
+let waitingRestart = false;
+listen("backend-status", e => {
+  if (!waitingRestart) return;
+  const st = e.payload || {};
+  if (st.state === "running") {
+    waitingRestart = false;
+    $("saved").className = "muted";
+    $("saved").textContent = "已保存，后台已就绪";
+  } else if (st.state === "failed") {
+    waitingRestart = false;
+    $("saved").className = "bad";
+    $("saved").textContent = "后台重启失败：" + (st.message || "");
+  }
+});
+
 $("save").onclick = async () => {
   try {
     const latest = await invoke("get_settings");
@@ -237,9 +253,12 @@ $("save").onclick = async () => {
       return;
     }
     latest.encode = { ...state };
+    waitingRestart = true;
+    $("saved").className = "muted";
+    $("saved").textContent = "已保存，后台重启中…";
     await invoke("save_settings", { settings: latest });
-    $("saved").textContent = "已保存，后台重启中";
   } catch (e) {
+    waitingRestart = false;
     $("saved").textContent = "";
     alert(e);
   }

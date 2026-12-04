@@ -11,10 +11,12 @@ mod settings;
 use backend::{Backend, JobObject, Runtime, Status};
 use settings::Settings;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 struct App {
     data: PathBuf,
@@ -24,7 +26,67 @@ struct App {
     job: JobObject,
     backend: Mutex<Option<Backend>>,
     status: Mutex<Status>,
+    zoom: Mutex<f64>,
+    navigating: AtomicBool,
+    return_hash: Mutex<Option<String>>,
+    plugin_cancel: Arc<plugins::CancelHandle>,
 }
+
+fn clamp_zoom(z: f64) -> f64 {
+    if !z.is_finite() {
+        return 1.0;
+    }
+    (z.clamp(0.5, 2.0) * 100.0).round() / 100.0
+}
+
+fn save_zoom(app: &AppHandle, z: f64) {
+    let z = clamp_zoom(z);
+    let a = app.state::<App>();
+    {
+        let mut cur = a.zoom.lock().unwrap();
+        if (*cur - z).abs() < 0.005 {
+            return;
+        }
+        *cur = z;
+    }
+    let mut st = Settings::load(&a.data);
+    st.zoom = z;
+    let _ = st.save(&a.data);
+}
+
+fn set_all_zoom(app: &AppHandle, z: f64) {
+    let z = clamp_zoom(z);
+    save_zoom(app, z);
+    for wv in app.webview_windows().values() {
+        let _ = wv.set_zoom(z);
+    }
+}
+
+#[cfg(windows)]
+fn attach_zoom_listener(w: &WebviewWindow) {
+    let app = w.app_handle().clone();
+    let _ = w.with_webview(move |wv| {
+        let ctrl = wv.controller();
+        let app_cb = app.clone();
+        let handler = webview2_com::ZoomFactorChangedEventHandler::create(Box::new(move |sender, _| {
+            if app_cb.state::<App>().navigating.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            if let Some(c) = sender {
+                let mut z = 1.0_f64;
+                if unsafe { c.ZoomFactor(&mut z) }.is_ok() {
+                    save_zoom(&app_cb, z);
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0_i64;
+        let _ = unsafe { ctrl.add_ZoomFactorChanged(&handler, &mut token) };
+    });
+}
+
+#[cfg(not(windows))]
+fn attach_zoom_listener(_w: &WebviewWindow) {}
 
 fn set_status(app: &AppHandle, st: Status) {
     let a = app.state::<App>();
@@ -48,14 +110,25 @@ fn restart(app: &AppHandle) {
         }
         set_status(&app, Status::Starting);
         if let (Some(w), Some(home)) = (app.get_webview_window("main"), a.home.lock().unwrap().clone()) {
-            if w.url().map(|u| u.host_str() == Some("127.0.0.1")).unwrap_or(false) {
-                let _ = w.navigate(home);
+            if let Ok(cur) = w.url() {
+                if cur.host_str() == Some("127.0.0.1") {
+                    if let Some(frag) = cur.fragment() {
+                        if !frag.is_empty() {
+                            *a.return_hash.lock().unwrap() = Some(frag.to_string());
+                        }
+                    }
+                    let _ = w.navigate(home);
+                }
             }
         }
         match backend::start(&a.runtime, &a.data, &st, &a.job) {
             Ok(mut b) => match backend::wait_ready(&mut b, Duration::from_secs(90)) {
                 Ok(()) => {
-                    let url = b.url();
+                    let hash = a.return_hash.lock().unwrap().take();
+                    let url = match hash.as_deref() {
+                        Some(h) if !h.is_empty() => format!("{}#{h}", b.url()),
+                        _ => b.url(),
+                    };
                     *a.backend.lock().unwrap() = Some(b);
                     set_status(&app, Status::Running { url: url.clone() });
                     if let Some(w) = app.get_webview_window("main") {
@@ -77,11 +150,14 @@ fn open_settings(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+    if let Ok(w) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("设置 · 可乐压制")
         .inner_size(760.0, 820.0)
         .zoom_hotkeys_enabled(true)
-        .build();
+        .build()
+    {
+        attach_zoom_listener(&w);
+    }
 }
 
 fn open_plugins(app: &AppHandle) {
@@ -89,11 +165,14 @@ fn open_plugins(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "plugins", WebviewUrl::App("plugins.html".into()))
+    if let Ok(w) = WebviewWindowBuilder::new(app, "plugins", WebviewUrl::App("plugins.html".into()))
         .title("插件 · 可乐压制")
         .inner_size(680.0, 520.0)
         .zoom_hotkeys_enabled(true)
-        .build();
+        .build()
+    {
+        attach_zoom_listener(&w);
+    }
 }
 
 fn open_encode(app: &AppHandle) {
@@ -101,11 +180,14 @@ fn open_encode(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "encode", WebviewUrl::App("encode.html".into()))
+    if let Ok(w) = WebviewWindowBuilder::new(app, "encode", WebviewUrl::App("encode.html".into()))
         .title("编码 · 可乐压制")
         .inner_size(720.0, 680.0)
         .zoom_hotkeys_enabled(true)
-        .build();
+        .build()
+    {
+        attach_zoom_listener(&w);
+    }
 }
 
 // ---------- 给本地页面（加载页、编码页、设置页、插件页）调的命令 ----------
@@ -195,30 +277,39 @@ struct Progress {
 }
 
 #[tauri::command]
+fn plugin_cancel(app: AppHandle) {
+    app.state::<App>().plugin_cancel.cancel();
+}
+
+#[tauri::command]
 async fn plugin_install(app: AppHandle, name: String) -> Result<(), String> {
     let a = app.state::<App>();
-    let p = plugins::manifest(&a.manifest)
+    let manifest_path = a.manifest.clone();
+    let p = plugins::manifest(&manifest_path)
         .map_err(|e| e.to_string())?
         .into_iter()
         .find(|p| p.name == name)
         .ok_or("没有这个插件")?;
     let data = a.data.clone();
+    let rt_root = a.runtime.root.clone();
+    let cancel = a.plugin_cancel.clone();
     let h = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |done, total, stage: &str| {
             let _ = h.emit("plugin-progress", Progress { name: name.clone(), done, total, stage: stage.into() });
         };
-        // 先停后台：插件目录里的文件可能正被 worker 占着（Windows 删不掉在用的文件）
-        if let Some(mut b) = h.state::<App>().backend.lock().unwrap().take() {
-            b.stop();
-        }
+        let stop_bg = || {
+            if let Some(mut b) = h.state::<App>().backend.lock().unwrap().take() {
+                b.stop();
+            }
+        };
         let st = Settings::load(&data);
-        let pxy = if st.proxy_services.github && !st.proxy_url.trim().is_empty() {
+        let pxy = if st.proxy_services.plugins && !st.proxy_url.trim().is_empty() {
             Some(st.proxy_url.clone())
         } else {
             None
         };
-        plugins::install(&data, &p, pxy.as_deref(), &emit)
+        plugins::install(&data, &Runtime { root: rt_root }, &manifest_path, &p, pxy.as_deref(), &cancel, &stop_bg, &emit)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -259,6 +350,7 @@ fn main() {
             std::fs::create_dir_all(&data)?;
             let res = backend::clean_path(&app.path().resource_dir()?);
             let home = app.get_webview_window("main").and_then(|w| w.url().ok());
+            let init_zoom = clamp_zoom(Settings::load(&data).zoom);
             app.manage(App {
                 data,
                 home: Mutex::new(home),
@@ -267,11 +359,23 @@ fn main() {
                 job: JobObject::new(),
                 backend: Mutex::new(None),
                 status: Mutex::new(Status::Starting),
+                zoom: Mutex::new(init_zoom),
+                navigating: AtomicBool::new(false),
+                return_hash: Mutex::new(None),
+                plugin_cancel: Arc::new(plugins::CancelHandle::default()),
             });
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_zoom(init_zoom);
+                attach_zoom_listener(&w);
+            }
 
             let menu = MenuBuilder::new(app)
                 .item(&SubmenuBuilder::new(app, "可乐压制")
                     .item(&MenuItemBuilder::with_id("home", "回到任务列表").build(app)?)
+                    .separator()
+                    .item(&MenuItemBuilder::with_id("zoom_in", "放大").accelerator("CmdOrCtrl+=").build(app)?)
+                    .item(&MenuItemBuilder::with_id("zoom_out", "缩小").accelerator("CmdOrCtrl+-").build(app)?)
+                    .item(&MenuItemBuilder::with_id("zoom_reset", "重置缩放 (100%)").accelerator("CmdOrCtrl+0").build(app)?)
                     .separator()
                     .item(&MenuItemBuilder::with_id("work", "打开工作目录").build(app)?)
                     .item(&MenuItemBuilder::with_id("logs", "打开日志目录").build(app)?)
@@ -281,14 +385,23 @@ fn main() {
                     .build()?)
                 .item(&MenuItemBuilder::with_id("encode", "编码").build(app)?)
                 .item(&MenuItemBuilder::with_id("settings", "设置").build(app)?)
-                .item(&MenuItemBuilder::with_id("plugins", "插件").build(app)?)
                 .build()?;
-            app.set_menu(menu)?;
+            if let Some(w) = app.get_webview_window("main") {
+                w.set_menu(menu)?;
+            }
             app.on_menu_event(|app, ev| match ev.id().as_ref() {
                 "encode" => open_encode(app),
                 "settings" => open_settings(app),
-                "plugins" => open_plugins(app),
                 "restart" => restart(app),
+                "zoom_in" => {
+                    let cur = *app.state::<App>().zoom.lock().unwrap();
+                    set_all_zoom(app, cur + 0.1);
+                }
+                "zoom_out" => {
+                    let cur = *app.state::<App>().zoom.lock().unwrap();
+                    set_all_zoom(app, cur - 0.1);
+                }
+                "zoom_reset" => set_all_zoom(app, 1.0),
                 "home" => {
                     if let (Some(w), Status::Running { url }) =
                         (app.get_webview_window("main"), app.state::<App>().status.lock().unwrap().clone())
@@ -303,6 +416,26 @@ fn main() {
             });
             restart(app.handle());
             Ok(())
+        })
+        .on_page_load(|wv, payload| {
+            let app = wv.app_handle().clone();
+            let a = app.state::<App>();
+            match payload.event() {
+                PageLoadEvent::Started => {
+                    a.navigating.store(true, Ordering::Relaxed);
+                }
+                PageLoadEvent::Finished => {
+                    let z = *a.zoom.lock().unwrap();
+                    let _ = wv.set_zoom(z);
+                    let wv2 = wv.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(120));
+                        let z2 = *app.state::<App>().zoom.lock().unwrap();
+                        let _ = wv2.set_zoom(z2);
+                        app.state::<App>().navigating.store(false, Ordering::Relaxed);
+                    });
+                }
+            }
         })
         .on_window_event(|w, ev| {
             // 关主窗口 = 退出（后台和正在压的步骤一起结束；下次打开从这一步接着做）
@@ -331,6 +464,7 @@ fn main() {
             plugins_list,
             plugin_install,
             plugin_remove,
+            plugin_cancel,
             open_dir
         ])
         .run(tauri::generate_context!())

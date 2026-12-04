@@ -7,6 +7,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_zoom() -> f64 {
+    1.0
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProxyServices {
@@ -17,6 +21,7 @@ pub struct ProxyServices {
     pub qb: bool,
     pub img: bool,
     pub github: bool,
+    pub plugins: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,6 +85,9 @@ pub struct Settings {
     /// qBittorrent WebUI 地址与用户名（明文存 settings.json；密码仍在凭据管理器 QB_PASSWORD）
     pub qb_url: String,
     pub qb_username: String,
+    /// 窗口缩放比例（0.5–2.0），刷新与重启后保持
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
 }
 
 impl Default for Settings {
@@ -97,6 +105,7 @@ impl Default for Settings {
             llm_review_model: String::new(),
             qb_url: String::new(),
             qb_username: String::new(),
+            zoom: 1.0,
         }
     }
 }

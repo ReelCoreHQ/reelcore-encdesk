@@ -8,7 +8,17 @@
 <body>
 <main class="page">
   <section>
-    <h2 class="title-row">插件<button type="button" class="tip" data-tip="核心功能已经装好；下面这些按需下载。装 / 删插件会重启后台（正在压的这一步会从头开始）。" aria-label="说明">?</button></h2>
+    <div class="card-head">
+      <h2 class="title-row">基础运行库<button type="button" class="tip" data-tip="PyTorch 为 AI 类插件共用底层库（CPU / CUDA 互斥，安装一个会自动替换另一个）。下载代理跟随「设置 → 网络代理」里的「插件下载」开关。" aria-label="说明">?</button></h2>
+      <span id="gpu_badge" class="muted small" style="margin:0"></span>
+    </div>
+    <div id="runtimes"></div>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">功能插件<button type="button" class="tip" data-tip="核心工具已随软件自带，这里按需扩展。装 / 删插件会重启后台（正在压的这一步会从头开始）。" aria-label="说明">?</button></h2>
+    </div>
     <div id="plugins"></div>
   </section>
 </main>
@@ -18,36 +28,125 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id);
 
+let hasNvidia = false;
+let busy = false;
+
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-function size(n) { return n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.round(n / (1 << 20)) + " MB"; }
+function fmtSize(p) {
+  if (p.size_hint) return p.size_hint;
+  if (!p.size) return "";
+  return p.size >= 1 << 30 ? (p.size / (1 << 30)).toFixed(1) + " GB" : Math.round(p.size / (1 << 20)) + " MB";
+}
+
+function renderItem(p) {
+  const rec = (p.name === "torch-cuda" && hasNvidia) || (p.name === "torch-cpu" && !hasNvidia);
+  const tags = [];
+  if (rec) tags.push(`<span class="tag ok">推荐</span>`);
+  if (p.installed) tags.push(`<span class="tag ok">已装 ${esc(p.installed)}</span>`);
+  if (p.requires && p.requires.length) {
+    const ok = !p.missing_deps || !p.missing_deps.length;
+    tags.push(`<span class="tag${ok ? " ok" : ""}">${ok ? "依赖已就绪" : "需先装 " + esc(p.missing_deps.join("、"))}</span>`);
+  }
+  const sz = fmtSize(p);
+  const actions = p.installed
+    ? `${p.installed !== p.version ? `<button data-install="${p.name}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button class="ghost" data-remove="${p.name}" data-dependents="${esc((p.dependents || []).join("、"))}" ${busy ? "disabled" : ""}>删除</button>`
+    : `<button data-install="${p.name}" data-missing="${esc((p.missing_deps || []).join(","))}" ${busy ? "disabled" : ""}>${p.group ? "安装" : "下载安装"}</button>`;
+  return `<div class="plugin" id="pl-${p.name}">
+    <div style="min-width:0;flex:1">
+      <div class="lbl-row" style="flex-wrap:wrap">
+        <b>${esc(p.title)}</b>
+        ${sz ? `<span class="muted" style="margin:0;font-size:12px">${esc(sz)}</span>` : ""}
+        ${tags.join("")}
+      </div>
+      <p class="muted" style="margin:4px 0 0;font-size:12.5px">${esc(p.description)}</p>
+      <p class="progress"></p>
+    </div>
+    <div class="head-acts">${actions}</div>
+  </div>`;
+}
+
+async function installOne(name) {
+  await invoke("plugin_install", { name });
+}
 
 async function loadPlugins() {
   const list = await invoke("plugins_list");
-  $("plugins").innerHTML = list.map(p => `<div class="plugin" id="pl-${p.name}">
-    <div><b>${esc(p.title)}</b> <span class="muted">${size(p.size)}${p.installed ? " · 已装 " + esc(p.installed) : ""}</span>
-    <p class="muted">${esc(p.description)}</p><p class="progress"></p></div>
-    ${p.installed
-      ? `${p.installed !== p.version ? `<button data-install="${p.name}">更新</button>` : ""}<button class="ghost" data-remove="${p.name}">删除</button>`
-      : `<button data-install="${p.name}">下载安装</button>`}</div>`).join("") || `<p class="muted">没有可装的插件</p>`;
-  for (const el of document.querySelectorAll("[data-install]")) el.onclick = async () => {
-    el.disabled = true;
-    try { await invoke("plugin_install", { name: el.dataset.install }); }
-    catch (e) { alert(e); }
-    loadPlugins();
-  };
-  for (const el of document.querySelectorAll("[data-remove]")) el.onclick = async () => {
-    if (!confirm("删除这个插件？")) return;
-    try { await invoke("plugin_remove", { name: el.dataset.remove }); } catch (e) { alert(e); }
-    loadPlugins();
-  };
+  const runtimes = list.filter(p => p.kind === "runtime");
+  const extras = list.filter(p => p.kind !== "runtime");
+  $("runtimes").innerHTML = runtimes.map(renderItem).join("") || `<p class="muted">无</p>`;
+  $("plugins").innerHTML = extras.map(renderItem).join("") || `<p class="muted">没有可装的插件</p>`;
+
+  for (const el of document.querySelectorAll("[data-install]")) {
+    el.onclick = async () => {
+      if (busy) return;
+      const name = el.dataset.install;
+      const missing = (el.dataset.missing || "").split(",").filter(Boolean);
+      const chain = [];
+      if (missing.includes("torch")) {
+        const recTorch = hasNvidia ? "torch-cuda" : "torch-cpu";
+        const label = hasNvidia ? "PyTorch（NVIDIA CUDA GPU 版，约 2.5 GB）" : "PyTorch（CPU 通用版，约 220 MB）";
+        if (!confirm(`该插件依赖 PyTorch。\n是否自动先安装推荐的 ${label}，再安装本插件？`)) return;
+        chain.push(recTorch);
+      }
+      chain.push(name);
+      busy = true;
+      for (const b of document.querySelectorAll("[data-install],[data-remove]")) b.disabled = true;
+      try {
+        for (const step of chain) {
+          await installOne(step);
+        }
+      } catch (e) {
+        alert(e);
+      } finally {
+        busy = false;
+        await loadPlugins();
+      }
+    };
+  }
+
+  for (const el of document.querySelectorAll("[data-remove]")) {
+    el.onclick = async () => {
+      if (busy) return;
+      const deps = el.dataset.dependents;
+      const msg = deps ? `以下已装插件依赖此运行库：${deps}。\n确定要删除吗？` : "删除这个插件？";
+      if (!confirm(msg)) return;
+      busy = true;
+      for (const b of document.querySelectorAll("[data-install],[data-remove]")) b.disabled = true;
+      try {
+        await invoke("plugin_remove", { name: el.dataset.remove });
+      } catch (e) {
+        alert(e);
+      } finally {
+        busy = false;
+        await loadPlugins();
+      }
+    };
+  }
 }
 
 listen("plugin-progress", e => {
   const p = e.payload, el = document.querySelector(`#pl-${p.name} .progress`);
-  if (el) el.textContent = p.stage === "下载" ? `下载中 ${size(p.done)} / ${size(p.total)}` : p.stage;
+  if (!el) return;
+  if (p.stage === "下载" && p.total) {
+    const fmt = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.round(n / (1 << 20)) + " MB";
+    el.textContent = `下载中 ${fmt(p.done)} / ${fmt(p.total)}`;
+  } else {
+    el.textContent = p.stage;
+  }
 });
 
-loadPlugins();
+(async () => {
+  try {
+    const hw = await invoke("detect_hw_encoders");
+    hasNvidia = !!hw.nvenc;
+    $("gpu_badge").textContent = hasNvidia
+      ? `${hw.gpus?.length ? hw.gpus[0] + " · " : ""}推荐 CUDA 版`
+      : "未检测到 NVIDIA GPU · 推荐 CPU 版";
+  } catch {
+    $("gpu_badge").textContent = "";
+  }
+  await loadPlugins();
+})();
 </script>
 </body>
 </html>

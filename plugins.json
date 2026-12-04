@@ -1,13 +1,106 @@
 {
   "plugins": [
     {
+      "name": "vship-cuda",
+      "title": "Vship（NVIDIA CUDA 加速）",
+      "description": "NVIDIA 显卡极速画质引擎（FFVship v5.1.2，~300 fps）：自动替代内置 CPU 版 SSIMULACRA2，并直接支持 GPU 加速 HDR CVVDP，无需 PyTorch。",
+      "kind": "engine",
+      "group": "vship",
+      "provides": ["vship"],
+      "mode": "zip",
+      "flatten_bin": true,
+      "version": "5.1.2",
+      "url": "https://codeberg.org/Line-fr/Vship/releases/download/v5.1.2/FFVship_nvidia.zip",
+      "sha256": "84a98386093731fdb118911dcf4470fd22315ab92a44123973b236d3dea1bbb6",
+      "size": 18349221
+    },
+    {
+      "name": "vship-vulkan",
+      "title": "Vship（Vulkan 通用 GPU 加速）",
+      "description": "AMD / Intel / NVIDIA 通用 Vulkan 画质引擎（FFVship v5.1.2，~170 fps）：自动替代内置 CPU 版 SSIMULACRA2，并支持 GPU 加速 CVVDP。",
+      "kind": "engine",
+      "group": "vship",
+      "provides": ["vship"],
+      "mode": "zip",
+      "flatten_bin": true,
+      "version": "5.1.2",
+      "url": "https://codeberg.org/Line-fr/Vship/releases/download/v5.1.2/FFVship_Vulkan.zip",
+      "sha256": "52fdf68a84c8999b6749721dd5b04b9ef144eec8c847503639b395ab310cb8a9",
+      "size": 12930288
+    },
+    {
+      "name": "torch-cuda",
+      "title": "PyTorch（NVIDIA CUDA GPU 版）",
+      "description": "NVIDIA 显卡 CUDA 加速运行库（torch + torchvision cu124），供 DISTS / DOVER / ColorVideoVDP 等 AI 插件共用。",
+      "kind": "runtime",
+      "group": "torch",
+      "provides": ["torch"],
+      "mode": "pip",
+      "version": "cu124",
+      "size_hint": "约 2.5 GB",
+      "pip_steps": [
+        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu124", "--extra-index-url", "https://pypi.org/simple"]
+      ],
+      "verify_py": "import torch, torchvision; print(torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"
+    },
+    {
+      "name": "torch-cpu",
+      "title": "PyTorch（CPU 通用版）",
+      "description": "无 NVIDIA 显卡时使用的轻量 CPU 运行库（torch + torchvision），体积小、兼容所有机器。",
+      "kind": "runtime",
+      "group": "torch",
+      "provides": ["torch"],
+      "mode": "pip",
+      "version": "cpu",
+      "size_hint": "约 220 MB",
+      "pip_steps": [
+        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu", "--extra-index-url", "https://pypi.org/simple"]
+      ],
+      "verify_py": "import torch, torchvision; print(torch.__version__, 'cpu')"
+    },
+    {
       "name": "hdr-metric",
-      "title": "HDR 精评",
-      "description": "ColorVideoVDP（含 torch CPU 版）：HDR 片的画质检测多一项按 HDR 显示器模型算的指标。不装时 HDR 片只算 SSIMULACRA2 和 CAMBI。",
-      "version": "0.0.0",
-      "url": "",
-      "sha256": "",
-      "size": 0
+      "title": "HDR 精评（ColorVideoVDP）",
+      "description": "4K HDR 片的画质检测增加按 HDR 显示器模型计算的 ColorVideoVDP（JOD）指标；若已安装 Vship 可直接走 GPU 算，无需再装此项。",
+      "kind": "plugin",
+      "requires": ["torch"],
+      "mode": "pip",
+      "version": "0.5.7",
+      "size_hint": "约 80 MB",
+      "pip_steps": [
+        ["numpy<2", "scipy>=1.10.0,<1.15", "ffmpeg-python>=0.2.0", "imageio>=2.19.5", "matplotlib>=3.8.0,<3.10", "huggingface_hub>=0.33.4", "einops>=0.8.1", "PyEXR>=0.3.10"],
+        ["--no-deps", "cvvdp==0.5.7"]
+      ],
+      "verify_py": "import torch, pycvvdp; print('cvvdp ok')"
+    },
+    {
+      "name": "dists",
+      "title": "DISTS 纹理画质（全参考）",
+      "description": "基于深度特征的结构与纹理相似度指标（0 = 与原盘一致，越低越好），专门检测压制是否把胶片颗粒和细节抹平。",
+      "kind": "plugin",
+      "requires": ["torch"],
+      "mode": "pip",
+      "version": "0.1",
+      "size_hint": "约 5 MB",
+      "pip_steps": [
+        ["--no-deps", "DISTS-pytorch==0.1"]
+      ],
+      "verify_py": "import torch; from DISTS_pytorch import DISTS; print('dists ok')"
+    },
+    {
+      "name": "dover",
+      "title": "DOVER 无参考视频画质（AI）",
+      "description": "ICCV 2023 无参考视频画质评估模型（DOVER-Mobile），无需原盘即可综合评估技术清晰度与观感质量，自动识别明显坏帧。",
+      "kind": "plugin",
+      "requires": ["torch"],
+      "mode": "pip",
+      "version": "0.5.0",
+      "size_hint": "约 60 MB",
+      "pip_steps": [
+        ["numpy<2", "timm>=0.9", "einops>=0.7", "pyyaml>=6.0", "huggingface_hub>=0.20"],
+        ["--no-deps", "https://github.com/VQAssessment/DOVER/archive/refs/heads/master.zip"]
+      ],
+      "verify_py": "import sys, types; sys.modules['dover.datasets'] = types.ModuleType('dover.datasets'); import torch, timm; from dover.models import DOVER; print('dover ok')"
     }
   ]
 }

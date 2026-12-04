@@ -135,6 +135,7 @@
 <script src="tooltip.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
 const $ = id => document.getElementById(id);
 
 const PROVIDERS = {
@@ -201,7 +202,8 @@ const PROXY_SERVICES = [
   { key: "cola", label: "可乐站点" },
   { key: "qb", label: "qBittorrent" },
   { key: "img", label: "图床" },
-  { key: "github", label: "插件与字幕库" },
+  { key: "github", label: "字幕库（GitHub）" },
+  { key: "plugins", label: "插件下载" },
 ];
 const CUSTOM = "__custom__";
 
@@ -211,8 +213,9 @@ let baseUrlDraft = "";
 let notesFollow = true;
 let modelDrafts = { model: "", notes: "", review: "" };
 let fetchedModels = {};
-let proxyServices = { llm: false, tmdb: false, assrt: false, cola: false, qb: false, img: false, github: false };
+let proxyServices = { llm: false, tmdb: false, assrt: false, cola: false, qb: false, img: false, github: false, plugins: false };
 let loadedEncode = null;
+let loadedZoom = 1.0;
 
 const EYE_OPEN = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EYE_OFF = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
@@ -587,6 +590,7 @@ async function load() {
   const ps = s.proxy_services || {};
   proxyServices = Object.fromEntries(PROXY_SERVICES.map(x => [x.key, !!ps[x.key]]));
   loadedEncode = s.encode || null;
+  loadedZoom = typeof s.zoom === "number" ? s.zoom : 1.0;
   renderProxyChips();
   $("qb_url").value = s.qb_url || "";
   $("qb_username").value = s.qb_username || "";
@@ -642,6 +646,21 @@ $("pick").onclick = async () => {
   }
 };
 
+let waitingRestart = false;
+listen("backend-status", e => {
+  if (!waitingRestart) return;
+  const st = e.payload || {};
+  if (st.state === "running") {
+    waitingRestart = false;
+    $("saved").className = "muted";
+    $("saved").textContent = "已保存，后台已就绪";
+  } else if (st.state === "failed") {
+    waitingRestart = false;
+    $("saved").className = "bad";
+    $("saved").textContent = "后台重启失败：" + (st.message || "");
+  }
+});
+
 $("save").onclick = async () => {
   const follow = notesFollow;
   const s = {
@@ -657,6 +676,7 @@ $("save").onclick = async () => {
     llm_review_model: follow ? "" : readModelField("llm_review_sel", "llm_review_custom"),
     qb_url: $("qb_url").value.trim(),
     qb_username: $("qb_username").value.trim(),
+    zoom: loadedZoom,
   };
   try {
     for (const name of Object.keys(initialSecrets)) {
@@ -665,10 +685,13 @@ $("save").onclick = async () => {
         await invoke("set_secret", { name, value: val });
       }
     }
+    waitingRestart = true;
+    $("saved").className = "muted";
+    $("saved").textContent = "已保存，后台重启中…";
     await invoke("save_settings", { settings: s });
-    $("saved").textContent = "已保存，后台重启中";
     await load();
   } catch (e) {
+    waitingRestart = false;
     $("saved").textContent = "";
     alert(e);
   }

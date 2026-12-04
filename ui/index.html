@@ -12,7 +12,6 @@
   <pre id="log" hidden></pre>
   <div class="row">
     <button id="settings">设置</button>
-    <button id="plugins" class="ghost">插件</button>
     <button id="retry" class="ghost" hidden>重试</button>
     <button id="logs" class="ghost" hidden>打开日志目录</button>
   </div>
@@ -37,7 +36,6 @@ function show(st) {
 }
 
 $("settings").onclick = () => invoke("show_settings");
-$("plugins").onclick = () => invoke("show_plugins");
 $("retry").onclick = () => invoke("restart_backend");
 $("logs").onclick = () => invoke("open_dir", { which: "logs" });
 listen("backend-status", e => show(e.payload));

@@ -94,6 +94,20 @@ pub fn worker_proxy(st: &Settings) -> anyhow::Result<Option<(String, String, Opt
     Ok(Some((http_proxy, no_proxy.join(","), bridge)))
 }
 
+/// 把单个代理 URL 转成 Python / pip 可直接使用的 HTTP 代理（socks5:// 自动起本机桥接）。
+pub fn for_python(raw: &str) -> anyhow::Result<(String, Option<Bridge>)> {
+    let raw = raw.trim();
+    let u = url::Url::parse(raw).map_err(|_| anyhow::anyhow!("代理地址格式不对：{raw}"))?;
+    match u.scheme() {
+        "http" | "https" => Ok((raw.to_string(), None)),
+        "socks5" | "socks5h" => {
+            let b = start_socks5_bridge(&u)?;
+            Ok((b.url.clone(), Some(b)))
+        }
+        s => anyhow::bail!("不支持的代理协议：{s}（支持 http://、https://、socks5://）"),
+    }
+}
+
 fn start_socks5_bridge(socks: &url::Url) -> anyhow::Result<Bridge> {
     let shost = socks.host_str().ok_or_else(|| anyhow::anyhow!("代理缺少主机名"))?.to_string();
     let sport = socks.port().unwrap_or(1080);

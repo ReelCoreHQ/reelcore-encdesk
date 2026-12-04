@@ -1,12 +1,24 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "本地页面（加载页、编码页、设置页、插件页）能调外壳命令；窗口跳到后台网页后不再有这些权限（不是本地页面）",
-  "windows": ["main", "encode", "settings", "plugins"],
+  "description": "本地页面（加载页、编码页、设置页）能调外壳命令；窗口跳到后台网页后只走 web.json",
+  "windows": ["main", "encode", "settings"],
   "permissions": [
     "core:default",
     "core:event:default",
     "dialog:allow-open",
-    "opener:allow-open-path"
+    "opener:allow-open-path",
+    "allow-backend-status",
+    "allow-show-encode",
+    "allow-show-settings",
+    "allow-restart-backend",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-secrets-list",
+    "allow-set-secret",
+    "allow-test-setting",
+    "allow-list-llm-models",
+    "allow-detect-hw-encoders",
+    "allow-open-dir"
   ]
 }
