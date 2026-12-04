@@ -31,17 +31,17 @@
     {
       "name": "torch-cuda",
       "title": "PyTorch（NVIDIA CUDA GPU 版）",
-      "description": "NVIDIA 显卡 CUDA 加速运行库（torch + torchvision cu124），供 DISTS / DOVER / ColorVideoVDP 等 AI 插件共用。",
+      "description": "NVIDIA 显卡 CUDA 加速运行库（torch + torchvision cu128，兼容 RTX 20–50 系列），供 DISTS / DOVER / ColorVideoVDP 等 AI 插件共用。",
       "kind": "runtime",
       "group": "torch",
       "provides": ["torch"],
       "mode": "pip",
-      "version": "cu124",
-      "size_hint": "约 2.5 GB",
+      "version": "cu128",
+      "size_hint": "约 2.8 GB",
       "pip_steps": [
-        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu124", "--extra-index-url", "https://pypi.org/simple"]
+        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"]
       ],
-      "verify_py": "import torch, torchvision; print(torch.__version__, 'cuda=' + str(torch.cuda.is_available()))"
+      "verify_py": "import torch, torchvision; ok = (torch.zeros(1, device='cuda') + 1).item() if torch.cuda.is_available() else None; print(torch.__version__, 'cuda=' + str(torch.cuda.is_available()), ok)"
     },
     {
       "name": "torch-cpu",
