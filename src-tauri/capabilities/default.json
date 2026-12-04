@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "本地页面（加载页、编码页、设置页、插件页）能调外壳命令；窗口跳到后台网页后不再有这些权限（不是本地页面）",
+  "windows": ["main", "encode", "settings", "plugins"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "dialog:allow-open",
+    "opener:allow-open-path"
+  ]
+}

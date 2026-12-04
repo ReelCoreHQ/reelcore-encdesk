@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "web",
+  "description": "后台网页（127.0.0.1）只允许打开系统文件/目录选择框，不能调设置、密钥等外壳命令",
+  "windows": ["main"],
+  "local": false,
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*"]
+  },
+  "permissions": [
+    "dialog:allow-open"
+  ]
+}

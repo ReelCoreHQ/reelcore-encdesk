@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>插件 · 可乐压制</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section>
+    <h2 class="title-row">插件<button type="button" class="tip" data-tip="核心功能已经装好；下面这些按需下载。装 / 删插件会重启后台（正在压的这一步会从头开始）。" aria-label="说明">?</button></h2>
+    <div id="plugins"></div>
+  </section>
+</main>
+<script src="tooltip.js"></script>
+<script>
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = id => document.getElementById(id);
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function size(n) { return n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.round(n / (1 << 20)) + " MB"; }
+
+async function loadPlugins() {
+  const list = await invoke("plugins_list");
+  $("plugins").innerHTML = list.map(p => `<div class="plugin" id="pl-${p.name}">
+    <div><b>${esc(p.title)}</b> <span class="muted">${size(p.size)}${p.installed ? " · 已装 " + esc(p.installed) : ""}</span>
+    <p class="muted">${esc(p.description)}</p><p class="progress"></p></div>
+    ${p.installed
+      ? `${p.installed !== p.version ? `<button data-install="${p.name}">更新</button>` : ""}<button class="ghost" data-remove="${p.name}">删除</button>`
+      : `<button data-install="${p.name}">下载安装</button>`}</div>`).join("") || `<p class="muted">没有可装的插件</p>`;
+  for (const el of document.querySelectorAll("[data-install]")) el.onclick = async () => {
+    el.disabled = true;
+    try { await invoke("plugin_install", { name: el.dataset.install }); }
+    catch (e) { alert(e); }
+    loadPlugins();
+  };
+  for (const el of document.querySelectorAll("[data-remove]")) el.onclick = async () => {
+    if (!confirm("删除这个插件？")) return;
+    try { await invoke("plugin_remove", { name: el.dataset.remove }); } catch (e) { alert(e); }
+    loadPlugins();
+  };
+}
+
+listen("plugin-progress", e => {
+  const p = e.payload, el = document.querySelector(`#pl-${p.name} .progress`);
+  if (el) el.textContent = p.stage === "下载" ? `下载中 ${size(p.done)} / ${size(p.total)}` : p.stage;
+});
+
+loadPlugins();
+</script>
+</body>
+</html>

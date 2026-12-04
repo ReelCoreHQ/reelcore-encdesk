@@ -1,0 +1,13 @@
+{
+  "plugins": [
+    {
+      "name": "hdr-metric",
+      "title": "HDR 精评",
+      "description": "ColorVideoVDP（含 torch CPU 版）：HDR 片的画质检测多一项按 HDR 显示器模型算的指标。不装时 HDR 片只算 SSIMULACRA2 和 CAMBI。",
+      "version": "0.0.0",
+      "url": "",
+      "sha256": "",
+      "size": 0
+    }
+  ]
+}

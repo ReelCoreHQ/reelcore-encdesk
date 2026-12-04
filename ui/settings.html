@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设置 · 可乐压制</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">工作目录<button type="button" class="tip" data-tip="任务、成品和下载的原盘都放这里。UHD 原盘一张 60–100 GB，选空间大的盘。" aria-label="说明">?</button></h2>
+      <button id="test_work" type="button" class="test-btn" data-tip="测试目录权限与可用空间" aria-label="测试工作目录"></button>
+    </div>
+    <div class="row">
+      <input id="work_dir" placeholder="例如 D:\encode">
+      <button id="pick" class="ghost">选择…</button>
+    </div>
+    <p id="err_work" class="test-err" hidden></p>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">网络代理<button type="button" class="tip" data-tip="支持 http://、https://、socks5://，留空则全部直连。下方可按服务单独控制是否走代理，测试按钮与后台任务都会生效。" aria-label="说明">?</button></h2>
+      <button id="test_proxy" type="button" class="test-btn" data-tip="测试代理连通性" aria-label="测试代理"></button>
+    </div>
+    <div class="field">
+      <label for="proxy_url">代理地址</label>
+      <input id="proxy_url" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890（留空直连）">
+    </div>
+    <div class="proxy-svcs">
+      <span class="lbl-row" style="font-size:13px">走代理的服务<button type="button" class="tip" data-tip="点选需要通过代理访问的服务，未选中的一律直连。" aria-label="说明">?</button></span>
+      <div id="proxy_chips" class="chip-grid"></div>
+    </div>
+    <p id="err_proxy" class="test-err" hidden></p>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">字幕翻译（LLM）<button type="button" class="tip" data-tip="原盘没有中文、射手网也没找到字幕组字幕时才用。密钥存在 Windows 凭据管理器里，不写文件。" aria-label="说明">?</button></h2>
+      <button id="test_llm" type="button" class="test-btn" data-tip="测试 LLM 连接与翻译模型" aria-label="测试 LLM"></button>
+    </div>
+    <div class="grid">
+      <div class="field">
+        <label class="lbl-row" for="llm_provider">服务商<button id="llm_provider_tip" type="button" class="tip" data-tip="" aria-label="服务商说明">?</button></label>
+        <select id="llm_provider">
+          <option value="deepseek">DeepSeek</option>
+          <option value="gemini">Gemini</option>
+          <option value="openai">OpenAI 兼容</option>
+        </select>
+      </div>
+      <div class="field">
+        <label id="llm_key_label" for="llm_key_input">API Key</label>
+        <div id="llm_key_slot"></div>
+      </div>
+
+      <div id="llm_base_primary" class="field full" hidden>
+        <label for="llm_base_url_primary">接口地址（Base URL）</label>
+        <input id="llm_base_url_primary" type="text" placeholder="例如 https://api.openai.com/v1 或中转站 / 自建地址">
+      </div>
+
+      <div class="field full">
+        <label for="llm_model_sel">翻译模型</label>
+        <div class="pw-wrap">
+          <select id="llm_model_sel"></select>
+          <button id="fetch_models" type="button" class="test-btn" data-tip="从当前接口拉取可用模型列表" aria-label="拉取可用模型列表"></button>
+        </div>
+        <input id="llm_model_custom" class="model-custom" type="text" placeholder="输入自定义模型名" hidden>
+      </div>
+
+      <details id="llm_base_advanced" class="more-opts">
+        <summary id="llm_base_summary">高级：自定义接口地址（中转 / 反代，可选）</summary>
+        <input id="llm_base_url_adv" type="text" placeholder="留空使用官方默认地址">
+      </details>
+    </div>
+    <p id="err_llm" class="test-err" hidden></p>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">字幕注释与复核模型<button type="button" class="tip" data-tip="为片中典故、人物和双关生成画面左上角注释并逐条复核。默认跟随上面的翻译模型，不跟随时选「单独指定」。" aria-label="说明">?</button></h2>
+      <div class="head-acts">
+        <div class="seg" role="tablist" aria-label="注释模型模式">
+          <button id="notes_mode_follow" type="button" role="tab" class="on">跟随翻译模型</button>
+          <button id="notes_mode_custom" type="button" role="tab">单独指定</button>
+        </div>
+        <button id="test_notes" type="button" class="test-btn" data-tip="测试注释模型与复核模型" aria-label="测试注释模型" hidden></button>
+      </div>
+    </div>
+    <p id="notes_follow_hint" class="muted small"></p>
+    <div id="notes_custom_fields" class="grid notes-body" hidden>
+      <div class="field">
+        <label class="lbl-row" for="llm_notes_sel">注释模型<button type="button" class="tip" data-tip="读全片双语字幕，挑出人物、典故、双关等注释候选。" aria-label="说明">?</button></label>
+        <select id="llm_notes_sel"></select>
+        <input id="llm_notes_custom" class="model-custom" type="text" placeholder="输入自定义注释模型名" hidden>
+      </div>
+      <div class="field">
+        <label class="lbl-row" for="llm_review_sel">注释复核模型<button type="button" class="tip" data-tip="逐条复核候选注释，过滤常识、剧透和无依据推断，建议选质量更高的模型。" aria-label="说明">?</button></label>
+        <select id="llm_review_sel"></select>
+        <input id="llm_review_custom" class="model-custom" type="text" placeholder="输入自定义复核模型名" hidden>
+      </div>
+    </div>
+    <p id="err_notes" class="test-err" hidden></p>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">下载与做种（qBittorrent）<button type="button" class="tip" data-tip="地址和用户名明文保存；密码存在 Windows 凭据管理器里。" aria-label="说明">?</button></h2>
+      <button id="test_qb" type="button" class="test-btn" data-tip="测试 qBittorrent 登录连接" aria-label="测试 qBittorrent"></button>
+    </div>
+    <div class="grid">
+      <label class="field full">WebUI 地址<input id="qb_url" type="text" placeholder="例如 http://127.0.0.1:8080"></label>
+      <label>用户名<input id="qb_username" type="text" autocomplete="off"></label>
+      <div class="field">
+        <label for="sec-QB_PASSWORD">密码</label>
+        <div id="qb_password_slot"></div>
+      </div>
+    </div>
+    <p id="err_qb" class="test-err" hidden></p>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">其他密钥<button type="button" class="tip" data-tip="存在 Windows 凭据管理器里，不写文件。默认隐藏，点右侧眼睛按钮可显示；清空后保存即删除。" aria-label="说明">?</button></h2>
+    </div>
+    <div id="secrets"></div>
+  </section>
+
+  <div class="row sticky">
+    <button id="save">保存并重启后台</button>
+    <button id="test_all" type="button" class="ghost">全部测试</button>
+    <span id="saved" class="muted"></span>
+  </div>
+</main>
+<script src="tooltip.js"></script>
+<script>
+const { invoke } = window.__TAURI__.core;
+const $ = id => document.getElementById(id);
+
+const PROVIDERS = {
+  deepseek: {
+    keyName: "DEEPSEEK_API_KEY",
+    keyLabel: "DeepSeek API Key",
+    basePrimary: false,
+    basePlaceholder: "留空用官方 https://api.deepseek.com",
+    hint: "官方端点 https://api.deepseek.com（支持 JSON 模式）；如需走中转站可展开上方高级选项填写地址。",
+    defaultModel: "deepseek-chat",
+    defaultNotes: "deepseek-chat",
+    defaultReview: "deepseek-reasoner",
+    models: [
+      { value: "deepseek-chat", label: "deepseek-chat（通用 / 推荐）" },
+      { value: "deepseek-reasoner", label: "deepseek-reasoner（推理）" },
+      { value: "deepseek-flash", label: "deepseek-flash（快速）" },
+      { value: "deepseek-v4-pro", label: "deepseek-v4-pro（高质量）" },
+    ],
+  },
+  gemini: {
+    keyName: "GEMINI_API_KEY",
+    keyLabel: "Gemini API Key",
+    basePrimary: false,
+    basePlaceholder: "留空用 Google 官方端点（generativelanguage.googleapis.com）",
+    hint: "使用 Google 官方 OpenAI 兼容端点；如在国内通过反代访问，可展开上方高级选项填写反代地址。",
+    defaultModel: "gemini-2.5-flash",
+    defaultNotes: "gemini-2.5-flash",
+    defaultReview: "gemini-2.5-pro",
+    models: [
+      { value: "gemini-2.5-flash", label: "gemini-2.5-flash（均衡 / 推荐）" },
+      { value: "gemini-2.5-pro", label: "gemini-2.5-pro（高质量 / 适合复核）" },
+      { value: "gemini-2.0-flash", label: "gemini-2.0-flash（轻量快速）" },
+    ],
+  },
+  openai: {
+    keyName: "OPENAI_API_KEY",
+    keyLabel: "OpenAI 兼容 API Key",
+    basePrimary: true,
+    basePlaceholder: "留空默认 https://api.openai.com/v1（中转 / 自建填完整 /v1 地址）",
+    hint: "支持 OpenAI 官方及任意兼容 /chat/completions 的中转站或本地推理服务；模型可直接选预设或选「自定义…」。",
+    defaultModel: "gpt-4o-mini",
+    defaultNotes: "gpt-4o-mini",
+    defaultReview: "gpt-4.1",
+    models: [
+      { value: "gpt-4o-mini", label: "gpt-4o-mini（性价比 / 推荐）" },
+      { value: "gpt-4o", label: "gpt-4o（通用）" },
+      { value: "gpt-4.1-mini", label: "gpt-4.1-mini（新款轻量）" },
+      { value: "gpt-4.1", label: "gpt-4.1（高质量 / 适合复核）" },
+    ],
+  },
+};
+
+const INLINE_SECRETS = new Set(["QB_PASSWORD", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"]);
+const TESTABLE_SECRETS = {
+  TMDB_API_KEY: { tip: "测试 TMDB API Key", svc: "tmdb" },
+  ASSRT_TOKEN: { tip: "测试射手网 Token", svc: "assrt" },
+  COLA_API_KEY: { tip: "测试可乐 API Key（只读鉴权）", svc: "cola" },
+  COLA_PASSKEY: { tip: "校验 Passkey 格式（不发请求）", svc: null },
+};
+const PROXY_SERVICES = [
+  { key: "llm", label: "LLM 翻译 / 注释" },
+  { key: "tmdb", label: "TMDB" },
+  { key: "assrt", label: "射手网" },
+  { key: "cola", label: "可乐站点" },
+  { key: "qb", label: "qBittorrent" },
+  { key: "img", label: "图床" },
+  { key: "github", label: "插件与字幕库" },
+];
+const CUSTOM = "__custom__";
+
+let initialSecrets = {};
+let secretDrafts = {};
+let baseUrlDraft = "";
+let notesFollow = true;
+let modelDrafts = { model: "", notes: "", review: "" };
+let fetchedModels = {};
+let proxyServices = { llm: false, tmdb: false, assrt: false, cola: false, qb: false, img: false, github: false };
+let loadedEncode = null;
+
+const EYE_OPEN = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_OFF = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`;
+const ICON_TEST = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+const ICON_FETCH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+const ICON_SPIN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>`;
+const ICON_OK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const ICON_CHIP_OK = `<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const ICON_BAD = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function currentProvider() { return PROVIDERS[$("llm_provider").value] ? $("llm_provider").value : "deepseek"; }
+function proxyFor(svc) {
+  if (!svc || !proxyServices[svc]) return null;
+  const u = $("proxy_url").value.trim();
+  return u || null;
+}
+function activeModels(pid) {
+  const list = fetchedModels[pid];
+  return list && list.length ? list.map(v => ({ value: v, label: v })) : PROVIDERS[pid].models;
+}
+
+function setTestState(btn, errEl, state, msg) {
+  if (!btn) return;
+  if (!btn.dataset.idleTip) btn.dataset.idleTip = btn.dataset.tip || "测试";
+  btn.classList.remove("loading", "ok", "bad");
+  btn.disabled = state === "loading";
+  if (state === "idle") {
+    btn.innerHTML = btn.id === "fetch_models" ? ICON_FETCH : ICON_TEST;
+    btn.dataset.tip = btn.dataset.idleTip;
+    if (errEl) { errEl.textContent = ""; errEl.hidden = true; }
+  } else if (state === "loading") {
+    btn.classList.add("loading");
+    btn.innerHTML = ICON_SPIN;
+    btn.dataset.tip = btn.id === "fetch_models" ? "拉取模型列表中…" : "测试中…";
+    if (errEl) { errEl.textContent = ""; errEl.hidden = true; }
+  } else if (state === "ok") {
+    btn.classList.add("ok");
+    btn.innerHTML = ICON_OK;
+    btn.dataset.tip = msg || "测试通过";
+    if (errEl) { errEl.textContent = ""; errEl.hidden = true; }
+  } else {
+    btn.classList.add("bad");
+    btn.innerHTML = ICON_BAD;
+    btn.dataset.tip = msg || "测试失败";
+    if (errEl) { errEl.textContent = msg || "测试失败"; errEl.hidden = false; }
+  }
+  if (window.refreshTooltip) window.refreshTooltip(btn);
+}
+
+async function runCheck(btn, errEl, req) {
+  setTestState(btn, errEl, "loading");
+  try {
+    const res = await invoke("test_setting", { req });
+    setTestState(btn, errEl, res.ok ? "ok" : "bad", res.message);
+    return res.ok;
+  } catch (e) {
+    setTestState(btn, errEl, "bad", String(e));
+    return false;
+  }
+}
+
+for (const id of ["test_work", "test_proxy", "test_llm", "test_notes", "test_qb", "fetch_models"]) {
+  setTestState($(id), null, "idle");
+}
+
+function resetServiceTest(svc) {
+  if (svc === "llm") resetLlmTests();
+  else if (svc === "qb") setTestState($("test_qb"), $("err_qb"), "idle");
+  else if (svc === "tmdb") setTestState($("test-sec-TMDB_API_KEY"), $("err-sec-TMDB_API_KEY"), "idle");
+  else if (svc === "assrt") setTestState($("test-sec-ASSRT_TOKEN"), $("err-sec-ASSRT_TOKEN"), "idle");
+  else if (svc === "cola") setTestState($("test-sec-COLA_API_KEY"), $("err-sec-COLA_API_KEY"), "idle");
+}
+
+function renderProxyChips() {
+  $("proxy_chips").innerHTML = PROXY_SERVICES.map(s => {
+    const on = !!proxyServices[s.key];
+    return `<button type="button" class="chip${on ? " on" : ""}" data-proxy-svc="${s.key}" aria-pressed="${on}"><span class="dot">${on ? ICON_CHIP_OK : ""}</span>${esc(s.label)}</button>`;
+  }).join("");
+  for (const btn of $("proxy_chips").querySelectorAll("[data-proxy-svc]")) {
+    btn.onclick = () => {
+      const k = btn.dataset.proxySvc;
+      proxyServices[k] = !proxyServices[k];
+      renderProxyChips();
+      resetServiceTest(k);
+    };
+  }
+}
+
+function pwField(name, value, inputId, testBtnHtml = "") {
+  const id = inputId || `sec-${name}`;
+  return `<div class="pw-wrap">
+    <input id="${id}" type="password" data-name="${name}" value="${esc(value)}" autocomplete="off">
+    <button type="button" class="ghost eye" data-toggle="${id}" title="显示" aria-label="显示" tabindex="-1">${EYE_OPEN}</button>
+    ${testBtnHtml}
+  </div>`;
+}
+
+function bindSecretInputs(root, onChange) {
+  for (const inp of root.querySelectorAll("input[data-name]")) {
+    inp.oninput = () => {
+      secretDrafts[inp.dataset.name] = inp.value;
+      if (onChange) onChange(inp.dataset.name);
+    };
+  }
+  for (const btn of root.querySelectorAll("[data-toggle]")) {
+    btn.onclick = () => {
+      const inp = $(btn.dataset.toggle);
+      if (!inp) return;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.innerHTML = show ? EYE_OFF : EYE_OPEN;
+      btn.title = btn.ariaLabel = show ? "隐藏" : "显示";
+    };
+  }
+}
+
+function fillModelSelect(selId, customId, models, currentVal, fallbackVal) {
+  const sel = $(selId), custom = $(customId);
+  sel.innerHTML = models.map(m => `<option value="${esc(m.value)}">${esc(m.label)}</option>`).join("")
+    + `<option value="${CUSTOM}">自定义…</option>`;
+  const val = (currentVal || "").trim();
+  if (!val) {
+    sel.value = fallbackVal;
+    custom.value = "";
+    custom.hidden = true;
+  } else if (models.some(m => m.value === val)) {
+    sel.value = val;
+    custom.value = "";
+    custom.hidden = true;
+  } else {
+    sel.value = CUSTOM;
+    custom.value = val;
+    custom.hidden = false;
+  }
+}
+
+function readModelField(selId, customId) {
+  const sel = $(selId), custom = $(customId);
+  return sel.value === CUSTOM ? custom.value.trim() : sel.value;
+}
+
+function updateFollowUI() {
+  $("notes_mode_follow").classList.toggle("on", notesFollow);
+  $("notes_mode_custom").classList.toggle("on", !notesFollow);
+  $("notes_mode_follow").setAttribute("aria-selected", String(notesFollow));
+  $("notes_mode_custom").setAttribute("aria-selected", String(!notesFollow));
+  $("notes_custom_fields").hidden = notesFollow;
+  $("test_notes").hidden = notesFollow;
+  if (notesFollow) setTestState($("test_notes"), $("err_notes"), "idle");
+  const p = PROVIDERS[currentProvider()];
+  const activeModel = readModelField("llm_model_sel", "llm_model_custom") || p.defaultModel;
+  $("notes_follow_hint").hidden = !notesFollow;
+  $("notes_follow_hint").textContent = notesFollow ? `当前将与翻译共用模型：${activeModel}` : "";
+}
+
+function resetLlmTests() {
+  setTestState($("test_llm"), $("err_llm"), "idle");
+  setTestState($("test_notes"), $("err_notes"), "idle");
+  setTestState($("fetch_models"), null, "idle");
+}
+
+function renderProvider(resetModelsIfForeign) {
+  const pid = currentProvider();
+  const p = PROVIDERS[pid];
+
+  $("llm_key_label").textContent = p.keyLabel;
+  $("llm_key_slot").innerHTML = pwField(p.keyName, secretDrafts[p.keyName] || "", "llm_key_input");
+  bindSecretInputs($("llm_key_slot"), () => resetLlmTests());
+
+  $("llm_base_primary").hidden = !p.basePrimary;
+  $("llm_base_advanced").hidden = p.basePrimary;
+  $("llm_base_url_primary").placeholder = p.basePlaceholder;
+  $("llm_base_url_adv").placeholder = p.basePlaceholder;
+  $("llm_base_url_primary").value = baseUrlDraft;
+  $("llm_base_url_adv").value = baseUrlDraft;
+  if (!p.basePrimary && baseUrlDraft.trim()) {
+    $("llm_base_advanced").open = true;
+  }
+  $("llm_provider_tip").dataset.tip = p.hint;
+
+  const isForeign = v => v && Object.entries(PROVIDERS).some(([k, cfg]) => k !== pid && cfg.models.some(m => m.value === v));
+  if (resetModelsIfForeign) {
+    if (!modelDrafts.model || isForeign(modelDrafts.model)) modelDrafts.model = p.defaultModel;
+    if (!modelDrafts.notes || isForeign(modelDrafts.notes)) modelDrafts.notes = p.defaultNotes;
+    if (!modelDrafts.review || isForeign(modelDrafts.review)) modelDrafts.review = p.defaultReview;
+  }
+
+  const models = activeModels(pid);
+  const fallback = models[0]?.value || p.defaultModel;
+  fillModelSelect("llm_model_sel", "llm_model_custom", models, modelDrafts.model, models.some(m => m.value === p.defaultModel) ? p.defaultModel : fallback);
+  fillModelSelect("llm_notes_sel", "llm_notes_custom", models, modelDrafts.notes, models.some(m => m.value === p.defaultNotes) ? p.defaultNotes : fallback);
+  fillModelSelect("llm_review_sel", "llm_review_custom", models, modelDrafts.review, models.some(m => m.value === p.defaultReview) ? p.defaultReview : fallback);
+  resetLlmTests();
+  updateFollowUI();
+}
+
+function wireModelPair(selId, customId, key, onChange) {
+  $(selId).onchange = () => {
+    const isCustom = $(selId).value === CUSTOM;
+    $(customId).hidden = !isCustom;
+    if (isCustom) $(customId).focus();
+    modelDrafts[key] = readModelField(selId, customId);
+    onChange();
+    updateFollowUI();
+  };
+  $(customId).oninput = () => {
+    modelDrafts[key] = readModelField(selId, customId);
+    onChange();
+    updateFollowUI();
+  };
+}
+
+wireModelPair("llm_model_sel", "llm_model_custom", "model", () => setTestState($("test_llm"), $("err_llm"), "idle"));
+wireModelPair("llm_notes_sel", "llm_notes_custom", "notes", () => setTestState($("test_notes"), $("err_notes"), "idle"));
+wireModelPair("llm_review_sel", "llm_review_custom", "review", () => setTestState($("test_notes"), $("err_notes"), "idle"));
+
+$("work_dir").oninput = () => setTestState($("test_work"), $("err_work"), "idle");
+$("proxy_url").oninput = () => {
+  setTestState($("test_proxy"), $("err_proxy"), "idle");
+  for (const s of PROXY_SERVICES) {
+    if (proxyServices[s.key]) resetServiceTest(s.key);
+  }
+};
+$("llm_provider").onchange = () => renderProvider(true);
+$("llm_base_url_primary").oninput = e => { baseUrlDraft = e.target.value; delete fetchedModels[currentProvider()]; resetLlmTests(); };
+$("llm_base_url_adv").oninput = e => { baseUrlDraft = e.target.value; delete fetchedModels[currentProvider()]; resetLlmTests(); };
+$("qb_url").oninput = () => setTestState($("test_qb"), $("err_qb"), "idle");
+$("qb_username").oninput = () => setTestState($("test_qb"), $("err_qb"), "idle");
+
+function setNotesFollow(follow) {
+  notesFollow = follow;
+  if (!notesFollow) {
+    const pid = currentProvider(), p = PROVIDERS[pid], models = activeModels(pid);
+    const fb = models[0]?.value || p.defaultModel;
+    if (!modelDrafts.notes) modelDrafts.notes = readModelField("llm_model_sel", "llm_model_custom") || p.defaultNotes;
+    if (!modelDrafts.review) modelDrafts.review = p.defaultReview;
+    fillModelSelect("llm_notes_sel", "llm_notes_custom", models, modelDrafts.notes, models.some(m => m.value === p.defaultNotes) ? p.defaultNotes : fb);
+    fillModelSelect("llm_review_sel", "llm_review_custom", models, modelDrafts.review, models.some(m => m.value === p.defaultReview) ? p.defaultReview : fb);
+  }
+  setTestState($("test_notes"), $("err_notes"), "idle");
+  updateFollowUI();
+}
+$("notes_mode_follow").onclick = () => setNotesFollow(true);
+$("notes_mode_custom").onclick = () => setNotesFollow(false);
+
+$("fetch_models").onclick = async () => {
+  const pid = currentProvider(), p = PROVIDERS[pid], btn = $("fetch_models");
+  setTestState(btn, $("err_llm"), "loading");
+  try {
+    const list = await invoke("list_llm_models", {
+      provider: pid,
+      baseUrl: baseUrlDraft,
+      apiKey: secretDrafts[p.keyName] || "",
+      proxy: proxyFor("llm"),
+    });
+    fetchedModels[pid] = list;
+    const models = activeModels(pid);
+    const curModel = readModelField("llm_model_sel", "llm_model_custom");
+    const curNotes = readModelField("llm_notes_sel", "llm_notes_custom");
+    const curReview = readModelField("llm_review_sel", "llm_review_custom");
+    const pick = v => (list.includes(v) ? v : list[0]);
+    modelDrafts.model = pick(curModel);
+    modelDrafts.notes = pick(curNotes);
+    modelDrafts.review = pick(curReview);
+    fillModelSelect("llm_model_sel", "llm_model_custom", models, modelDrafts.model, list[0]);
+    fillModelSelect("llm_notes_sel", "llm_notes_custom", models, modelDrafts.notes, list[0]);
+    fillModelSelect("llm_review_sel", "llm_review_custom", models, modelDrafts.review, list[0]);
+    setTestState($("test_llm"), $("err_llm"), "idle");
+    setTestState($("test_notes"), $("err_notes"), "idle");
+    setTestState(btn, $("err_llm"), "ok", `已拉取 ${list.length} 个可用模型`);
+    updateFollowUI();
+  } catch (e) {
+    setTestState(btn, $("err_llm"), "bad", String(e));
+  }
+};
+
+// ---------- 测试动作 ----------
+
+function testWork() {
+  return runCheck($("test_work"), $("err_work"), { kind: "work_dir", path: $("work_dir").value });
+}
+
+function testProxy() {
+  return runCheck($("test_proxy"), $("err_proxy"), { kind: "proxy", url: $("proxy_url").value });
+}
+
+function testLlm() {
+  const pid = currentProvider(), p = PROVIDERS[pid];
+  return runCheck($("test_llm"), $("err_llm"), {
+    kind: "llm",
+    provider: pid,
+    base_url: baseUrlDraft,
+    api_key: secretDrafts[p.keyName] || "",
+    model: readModelField("llm_model_sel", "llm_model_custom"),
+    proxy: proxyFor("llm"),
+  });
+}
+
+function testNotes() {
+  const pid = currentProvider(), p = PROVIDERS[pid];
+  return runCheck($("test_notes"), $("err_notes"), {
+    kind: "notes_models",
+    provider: pid,
+    base_url: baseUrlDraft,
+    api_key: secretDrafts[p.keyName] || "",
+    notes_model: readModelField("llm_notes_sel", "llm_notes_custom"),
+    review_model: readModelField("llm_review_sel", "llm_review_custom"),
+    proxy: proxyFor("llm"),
+  });
+}
+
+function testQb() {
+  return runCheck($("test_qb"), $("err_qb"), {
+    kind: "qb",
+    url: $("qb_url").value,
+    username: $("qb_username").value,
+    password: secretDrafts.QB_PASSWORD || "",
+    proxy: proxyFor("qb"),
+  });
+}
+
+function testSecret(name) {
+  const meta = TESTABLE_SECRETS[name];
+  return runCheck($(`test-sec-${name}`), $(`err-sec-${name}`), {
+    kind: "secret",
+    name,
+    value: secretDrafts[name] || "",
+    proxy: meta ? proxyFor(meta.svc) : null,
+  });
+}
+
+$("test_work").onclick = testWork;
+$("test_proxy").onclick = testProxy;
+$("test_llm").onclick = testLlm;
+$("test_notes").onclick = testNotes;
+$("test_qb").onclick = testQb;
+
+$("test_all").onclick = async () => {
+  const btn = $("test_all");
+  btn.disabled = true;
+  const tasks = [];
+  if ($("work_dir").value.trim()) tasks.push(testWork());
+  if ($("proxy_url").value.trim()) tasks.push(testProxy());
+  const p = PROVIDERS[currentProvider()];
+  if ((secretDrafts[p.keyName] || "").trim()) {
+    tasks.push(testLlm());
+    if (!notesFollow) tasks.push(testNotes());
+  }
+  if ($("qb_url").value.trim()) tasks.push(testQb());
+  for (const name of Object.keys(TESTABLE_SECRETS)) {
+    if ((secretDrafts[name] || "").trim()) tasks.push(testSecret(name));
+  }
+  if (!tasks.length) {
+    $("saved").textContent = "没有已填项可测试";
+    btn.disabled = false;
+    return;
+  }
+  $("saved").textContent = `正在测试 ${tasks.length} 项…`;
+  const results = await Promise.all(tasks);
+  const okCount = results.filter(Boolean).length;
+  $("saved").textContent = okCount === results.length
+    ? `全部 ${okCount} 项测试通过`
+    : `通过 ${okCount} / ${results.length} 项`;
+  btn.disabled = false;
+};
+
+async function load() {
+  const s = await invoke("get_settings");
+  $("work_dir").value = s.work_dir || "";
+  $("proxy_url").value = s.proxy_url || "";
+  const ps = s.proxy_services || {};
+  proxyServices = Object.fromEntries(PROXY_SERVICES.map(x => [x.key, !!ps[x.key]]));
+  loadedEncode = s.encode || null;
+  renderProxyChips();
+  $("qb_url").value = s.qb_url || "";
+  $("qb_username").value = s.qb_username || "";
+  $("llm_provider").value = PROVIDERS[s.llm_provider] ? s.llm_provider : "deepseek";
+  baseUrlDraft = s.llm_base_url || "";
+  modelDrafts = {
+    model: s.llm_model || "",
+    notes: s.llm_notes_model || "",
+    review: s.llm_review_model || "",
+  };
+  notesFollow = s.llm_notes_follow !== false;
+
+  const list = await invoke("secrets_list");
+  initialSecrets = {};
+  secretDrafts = {};
+  let html = "", group = "";
+  for (const it of list) {
+    const v = it.value || "";
+    initialSecrets[it.name] = v;
+    secretDrafts[it.name] = v;
+    if (INLINE_SECRETS.has(it.name)) continue;
+    if (it.group !== group) { group = it.group; html += `<h3>${esc(group)}</h3>`; }
+    const meta = TESTABLE_SECRETS[it.name];
+    const testBtn = meta
+      ? `<button id="test-sec-${it.name}" type="button" class="test-btn" data-test-secret="${it.name}" data-tip="${esc(meta.tip)}" aria-label="${esc(meta.tip)}">${ICON_TEST}</button>`
+      : "";
+    const errLine = meta ? `<p id="err-sec-${it.name}" class="secret-err" hidden></p>` : "";
+    const reqMark = it.required ? `<span class="req" data-tip="必填">*</span>` : "";
+    const hintBtn = it.hint ? `<button type="button" class="tip" data-tip="${esc(it.hint)}" aria-label="说明">?</button>` : "";
+    html += `<div class="secret"><label class="lbl-row" for="sec-${it.name}">${esc(it.label)}${reqMark}${hintBtn}</label>${pwField(it.name, v, null, testBtn)}${errLine}</div>`;
+  }
+  $("qb_password_slot").innerHTML = pwField("QB_PASSWORD", secretDrafts.QB_PASSWORD || "");
+  $("secrets").innerHTML = html;
+  bindSecretInputs($("qb_password_slot"), () => setTestState($("test_qb"), $("err_qb"), "idle"));
+  bindSecretInputs($("secrets"), name => {
+    if (TESTABLE_SECRETS[name]) setTestState($(`test-sec-${name}`), $(`err-sec-${name}`), "idle");
+  });
+  for (const btn of $("secrets").querySelectorAll("[data-test-secret]")) {
+    setTestState(btn, $(`err-sec-${btn.dataset.testSecret}`), "idle");
+    btn.onclick = () => testSecret(btn.dataset.testSecret);
+  }
+  setTestState($("test_work"), $("err_work"), "idle");
+  setTestState($("test_proxy"), $("err_proxy"), "idle");
+  setTestState($("test_qb"), $("err_qb"), "idle");
+  renderProvider(false);
+}
+
+$("pick").onclick = async () => {
+  const dir = await window.__TAURI__.dialog.open({ directory: true, title: "选择工作目录" });
+  if (dir) {
+    $("work_dir").value = dir;
+    setTestState($("test_work"), $("err_work"), "idle");
+  }
+};
+
+$("save").onclick = async () => {
+  const follow = notesFollow;
+  const s = {
+    work_dir: $("work_dir").value.trim(),
+    proxy_url: $("proxy_url").value.trim(),
+    proxy_services: { ...proxyServices },
+    ...(loadedEncode ? { encode: loadedEncode } : {}),
+    llm_provider: currentProvider(),
+    llm_base_url: baseUrlDraft.trim(),
+    llm_model: readModelField("llm_model_sel", "llm_model_custom"),
+    llm_notes_follow: follow,
+    llm_notes_model: follow ? "" : readModelField("llm_notes_sel", "llm_notes_custom"),
+    llm_review_model: follow ? "" : readModelField("llm_review_sel", "llm_review_custom"),
+    qb_url: $("qb_url").value.trim(),
+    qb_username: $("qb_username").value.trim(),
+  };
+  try {
+    for (const name of Object.keys(initialSecrets)) {
+      const val = (secretDrafts[name] || "").trim();
+      if (val !== (initialSecrets[name] || "")) {
+        await invoke("set_secret", { name, value: val });
+      }
+    }
+    await invoke("save_settings", { settings: s });
+    $("saved").textContent = "已保存，后台重启中";
+    await load();
+  } catch (e) {
+    $("saved").textContent = "";
+    alert(e);
+  }
+};
+
+load();
+</script>
+</body>
+</html>

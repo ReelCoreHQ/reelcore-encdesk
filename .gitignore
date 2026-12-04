@@ -1,0 +1,6 @@
+/runtime/
+/.cache/
+/build/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/icons/

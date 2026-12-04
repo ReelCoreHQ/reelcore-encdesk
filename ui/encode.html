@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>编码 · 可乐压制</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">编码引擎（硬件加速）<button type="button" class="tip" data-tip="硬件编码速度比 CPU 软编快 10–30 倍，同画质体积多约 30–50%，发布名按站规标 HEVC。单任务仍可在主界面下拉框临时切换。" aria-label="说明">?</button></h2>
+      <button id="detect_hw" type="button" class="test-btn" data-tip="重新检测本机可用显卡与硬件编码器" aria-label="检测硬件编码器"></button>
+    </div>
+    <div id="eng_grid" class="eng-grid"></div>
+    <p id="gpu_hint" class="muted small"></p>
+
+    <div id="hw_opts" class="opt-list" hidden>
+      <div class="opt-row">
+        <span class="lbl-row">速度 / 质量档位<button type="button" class="tip" data-tip="NVENC 对应 p7 / p5 / p3；QSV 对应 slow / medium / fast；AMF 对应 quality / balanced / speed。硬件本身很快，推荐质量优先。" aria-label="说明">?</button></span>
+        <div id="seg_hw_preset" class="seg" role="tablist">
+          <button type="button" data-val="quality">质量优先</button>
+          <button type="button" data-val="balanced">均衡</button>
+          <button type="button" data-val="fast">速度优先</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">杜比视界原盘<button type="button" class="tip" data-tip="硬件编码器暂无法直接写入杜比视界 RPU 动态元数据。开启自动回退后，遇到 DV 原盘会自动切到 CPU x265 无损保留 DV，其余片子继续走硬件加速。" aria-label="说明">?</button></span>
+        <div id="seg_dv_fallback" class="seg" role="tablist">
+          <button type="button" data-val="true">自动回退 CPU x265</button>
+          <button type="button" data-val="false">报错停下</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">默认输出策略<button type="button" class="tip" data-tip="主界面新建任务选「默认版本」时生效；单个任务仍可在下拉框里手动指定版本。" aria-label="说明">?</button></h2>
+    </div>
+    <div class="opt-list" style="margin-top:0">
+      <div class="opt-row">
+        <span class="lbl-row">4K 原盘默认输出<button type="button" class="tip" data-tip="4K 原盘默认保持 2160p（保留 HDR），或自动缩放到 1080p 并做 HDR→SDR 色调映射。" aria-label="说明">?</button></span>
+        <div id="seg_uhd" class="seg" role="tablist">
+          <button type="button" data-val="2160p">保持 4K（2160p）</button>
+          <button type="button" data-val="1080p">压成 1080p</button>
+        </div>
+      </div>
+      <div id="row_fhd_cpu" class="opt-row">
+        <span class="lbl-row">1080p 软编默认格式<button type="button" class="tip" data-tip="仅在 CPU 软编模式下生效：x264 兼容性最好，x265 同画质体积更小。" aria-label="说明">?</button></span>
+        <div id="seg_fhd_cpu" class="seg" role="tablist">
+          <button type="button" data-val="x264">x264（兼容）</button>
+          <button type="button" data-val="x265">x265（小体积）</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">体积与码率倾向<button type="button" class="tip" data-tip="按比例微调自动搜索的目标码率区间：紧凑（0.8×）、标准（1.0× 站规推荐）、高码率（1.25×）。" aria-label="说明">?</button></span>
+        <div id="seg_bitrate" class="seg" role="tablist">
+          <button type="button" data-val="compact">紧凑</button>
+          <button type="button" data-val="standard">标准</button>
+          <button type="button" data-val="high">高码率</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">画质控制与滤镜<button type="button" class="tip" data-tip="画质复检与去色带属于进阶选项，默认关闭以保证速度。" aria-label="说明">?</button></h2>
+    </div>
+    <div class="opt-list" style="margin-top:0">
+      <div class="opt-row">
+        <span class="lbl-row">画质自动复检<button type="button" class="tip" data-tip="开启后，若抽样检测（VMAF / SSIMULACRA2 / CAMBI）不达标，会在码率上限内自动降低 CRF/CQ 重试，仍不达标则报错停下。" aria-label="说明">?</button></span>
+        <div id="seg_enforce" class="seg" role="tablist">
+          <button type="button" data-val="false">仅记录（快）</button>
+          <button type="button" data-val="true">不达标自动提质</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">去色带（f3kdb）<button type="button" class="tip" data-tip="仅支持 CPU x265 且无需裁边缩放的片子，需要安装 VapourSynth 插件。色带明显的动画片可临时开启。" aria-label="说明">?</button></span>
+        <div id="seg_deband" class="seg" role="tablist">
+          <button type="button" data-val="false">关闭</button>
+          <button type="button" data-val="true">开启</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="row sticky">
+    <button id="save">保存并重启后台</button>
+    <span id="saved" class="muted"></span>
+  </div>
+</main>
+<script src="tooltip.js"></script>
+<script>
+const { invoke } = window.__TAURI__.core;
+const $ = id => document.getElementById(id);
+
+const ICON_FETCH = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
+const ICON_SPIN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>`;
+const ICON_OK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+const ENGINES = [
+  { key: "cpu", title: "CPU 软编", sub: "x264 / x265 · 画质压缩比最高，支持杜比视界与 HDR10+" },
+  { key: "nvenc", title: "NVIDIA NVENC", sub: "hevc_nvenc 10-bit · 极速硬编，保留 HDR10" },
+  { key: "qsv", title: "Intel QSV", sub: "hevc_qsv 10-bit · Intel 核显 / Arc 硬编，保留 HDR10" },
+  { key: "amf", title: "AMD AMF", sub: "hevc_amf 10-bit · AMD 显卡硬编，保留 HDR10" },
+];
+
+let fullSettings = null;
+let hw = { nvenc: false, qsv: false, amf: false, gpus: [] };
+let state = {
+  backend: "cpu",
+  hw_preset: "quality",
+  dv_fallback_cpu: true,
+  uhd_default: "2160p",
+  fhd_cpu_codec: "x264",
+  bitrate_profile: "standard",
+  quality_enforce: false,
+  deband: false,
+};
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function renderEngines() {
+  $("eng_grid").innerHTML = ENGINES.map(e => {
+    const avail = e.key === "cpu" || !!hw[e.key];
+    const on = state.backend === e.key;
+    const tag = e.key === "cpu"
+      ? `<span class="tag ok">始终可用</span>`
+      : avail
+        ? `<span class="tag ok">本机可用</span>`
+        : `<span class="tag">未检测到</span>`;
+    return `<button type="button" class="eng-card${on ? " on" : ""}" data-eng="${e.key}" ${avail ? "" : "disabled"}>
+      <div class="eng-top"><span>${esc(e.title)}</span>${tag}</div>
+      <div class="eng-sub">${esc(e.sub)}</div>
+    </button>`;
+  }).join("");
+  for (const btn of $("eng_grid").querySelectorAll("[data-eng]")) {
+    btn.onclick = () => {
+      state.backend = btn.dataset.eng;
+      if (state.backend !== "cpu") state.deband = false;
+      renderAll();
+    };
+  }
+}
+
+function wireSeg(id, getVal, setVal) {
+  const el = $(id);
+  for (const btn of el.querySelectorAll("button")) {
+    btn.onclick = () => { setVal(btn.dataset.val); renderAll(); };
+  }
+  return () => {
+    const cur = String(getVal());
+    for (const btn of el.querySelectorAll("button")) {
+      const on = btn.dataset.val === cur;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", String(on));
+    }
+  };
+}
+
+const syncers = [
+  wireSeg("seg_hw_preset", () => state.hw_preset, v => { state.hw_preset = v; }),
+  wireSeg("seg_dv_fallback", () => state.dv_fallback_cpu, v => { state.dv_fallback_cpu = v === "true"; }),
+  wireSeg("seg_uhd", () => state.uhd_default, v => { state.uhd_default = v; }),
+  wireSeg("seg_fhd_cpu", () => state.fhd_cpu_codec, v => { state.fhd_cpu_codec = v; }),
+  wireSeg("seg_bitrate", () => state.bitrate_profile, v => { state.bitrate_profile = v; }),
+  wireSeg("seg_enforce", () => state.quality_enforce, v => { state.quality_enforce = v === "true"; }),
+  wireSeg("seg_deband", () => state.deband, v => { state.deband = v === "true"; }),
+];
+
+function renderAll() {
+  const isHw = state.backend !== "cpu";
+  renderEngines();
+  $("hw_opts").hidden = !isHw;
+  $("row_fhd_cpu").hidden = isHw;
+  for (const fn of syncers) fn();
+}
+
+async function detectHw() {
+  const btn = $("detect_hw");
+  btn.disabled = true;
+  btn.classList.remove("ok", "bad");
+  btn.classList.add("loading");
+  btn.innerHTML = ICON_SPIN;
+  btn.dataset.tip = "正在实测本机硬件编码器…";
+  $("gpu_hint").textContent = "正在探测本机硬件编码器…";
+  try {
+    hw = await invoke("detect_hw_encoders");
+    const avail = ["nvenc", "qsv", "amf"].filter(k => hw[k]).map(k => k.toUpperCase());
+    const gpuStr = hw.gpus && hw.gpus.length ? hw.gpus.join(" / ") : "";
+    const summary = avail.length
+      ? `${gpuStr ? gpuStr + " · " : ""}检测到可用硬编：${avail.join("、")}`
+      : "未检测到可用硬件编码器，当前仅支持 CPU 软编";
+    $("gpu_hint").textContent = summary;
+    btn.classList.remove("loading");
+    btn.classList.add("ok");
+    btn.innerHTML = ICON_OK;
+    btn.dataset.tip = summary;
+  } catch (e) {
+    $("gpu_hint").textContent = "硬件探测失败：" + e;
+    btn.classList.remove("loading");
+    btn.innerHTML = ICON_FETCH;
+    btn.dataset.tip = "重新检测本机可用显卡与硬件编码器";
+  } finally {
+    btn.disabled = false;
+    if (window.refreshTooltip) window.refreshTooltip(btn);
+    renderAll();
+  }
+}
+
+$("detect_hw").onclick = detectHw;
+
+async function load() {
+  fullSettings = await invoke("get_settings");
+  const e = fullSettings.encode || {};
+  state = {
+    backend: e.backend || "cpu",
+    hw_preset: e.hw_preset || "quality",
+    dv_fallback_cpu: e.dv_fallback_cpu !== false,
+    uhd_default: e.uhd_default || "2160p",
+    fhd_cpu_codec: e.fhd_cpu_codec || "x264",
+    bitrate_profile: e.bitrate_profile || "standard",
+    quality_enforce: !!e.quality_enforce,
+    deband: !!e.deband,
+  };
+  renderAll();
+  await detectHw();
+}
+
+$("save").onclick = async () => {
+  try {
+    const latest = await invoke("get_settings");
+    if (!latest.work_dir || !latest.work_dir.trim()) {
+      alert("请先在「设置」里填写工作目录后再保存。");
+      return;
+    }
+    latest.encode = { ...state };
+    await invoke("save_settings", { settings: latest });
+    $("saved").textContent = "已保存，后台重启中";
+  } catch (e) {
+    $("saved").textContent = "";
+    alert(e);
+  }
+};
+
+load();
+</script>
+</body>
+</html>

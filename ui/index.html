@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>可乐压制</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="center">
+  <h1>可乐压制</h1>
+  <p id="msg" class="muted">正在启动后台…</p>
+  <pre id="log" hidden></pre>
+  <div class="row">
+    <button id="settings">设置</button>
+    <button id="plugins" class="ghost">插件</button>
+    <button id="retry" class="ghost" hidden>重试</button>
+    <button id="logs" class="ghost" hidden>打开日志目录</button>
+  </div>
+</main>
+<script>
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = id => document.getElementById(id);
+
+function show(st) {
+  const failed = st.state === "failed";
+  $("msg").textContent = {
+    unconfigured: "第一次使用：先在设置里选工作目录、填密钥。",
+    starting: "正在启动后台…",
+    running: "后台已启动，正在打开任务列表…",
+    failed: st.message,
+  }[st.state] || st.state;
+  $("msg").className = failed ? "bad" : "muted";
+  $("log").hidden = !failed || !st.log;
+  $("log").textContent = st.log || "";
+  $("retry").hidden = $("logs").hidden = !failed;
+}
+
+$("settings").onclick = () => invoke("show_settings");
+$("plugins").onclick = () => invoke("show_plugins");
+$("retry").onclick = () => invoke("restart_backend");
+$("logs").onclick = () => invoke("open_dir", { which: "logs" });
+listen("backend-status", e => show(e.payload));
+invoke("backend_status").then(show);
+</script>
+</body>
+</html>

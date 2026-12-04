@@ -1,0 +1,144 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: encode 版本（encode.lock）
+        id: lock
+        shell: pwsh
+        run: echo "sha=$((Get-Content encode.lock -Raw).Trim())" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ReelCoreHQ/reelcore-encode
+          ref: ${{ steps.lock.outputs.sha }}
+          path: encode-src
+          ssh-key: ${{ secrets.ENCODE_DEPLOY_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: downloads-${{ hashFiles('scripts/fetch-core.ps1', 'scripts/build-python.ps1') }}
+
+      - uses: actions/cache@v4
+        id: x26x
+        with:
+          path: build/x26x
+          key: x26x-${{ hashFiles('scripts/build-x26x.sh') }}
+
+      - uses: msys2/setup-msys2@v2
+        if: steps.x26x.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake mingw-w64-x86_64-nasm make git
+          cache: true
+
+      - name: 编译 x264 / x265
+        if: steps.x26x.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash scripts/build-x26x.sh build/x26x
+
+      - name: 核心工具
+        shell: pwsh
+        run: |
+          ./scripts/fetch-core.ps1 -Out runtime
+          Copy-Item build/x26x/x264.exe, build/x26x/x265.exe runtime/tools/bin/
+
+      - name: ssimulacra2
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path encode-src/docker/ssim2/Cargo.toml
+          Copy-Item encode-src/docker/ssim2/target/release/ssimulacra2_rs.exe runtime/tools/bin/
+
+      - name: encode 网页
+        shell: pwsh
+        working-directory: encode-src/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Python + encode
+        shell: pwsh
+        run: ./scripts/build-python.ps1 -Encode encode-src -Out runtime
+
+      - name: 外壳单测 + 生成桌面版配置
+        shell: pwsh
+        working-directory: src-tauri
+        env:
+          ENCDESK_RUNTIME: ${{ github.workspace }}/runtime
+          ENCDESK_TEST_OUT: ${{ runner.temp }}/encdesk-test
+        run: |
+          New-Item -ItemType Directory -Force $env:ENCDESK_TEST_OUT | Out-Null
+          npx --yes @tauri-apps/cli@2 icon ../assets/icon.png
+          cargo test --release
+
+      - name: encode 单测（Windows）
+        shell: pwsh
+        run: |
+          runtime/python/python.exe -m pip install --target "$env:RUNNER_TEMP/pytest" pytest
+          $env:PYTHONPATH = "runtime/encode/src;$env:RUNNER_TEMP/pytest"
+          $env:PATH = "$PWD/runtime/tools/bin;$env:PATH"
+          runtime/python/python.exe -X utf8 -m pytest -q -p no:cacheprovider encode-src/tests/unit/test_desktop.py
+
+      - name: 冒烟测试
+        shell: pwsh
+        run: runtime/python/python.exe -X utf8 scripts/smoke.py runtime "$env:RUNNER_TEMP/smoke" "$env:RUNNER_TEMP/encdesk-test/config.toml"
+
+      - name: 打包免安装版
+        shell: pwsh
+        run: |
+          npx --yes @tauri-apps/cli@2 build --no-bundle
+          $stage = "dist/reelcore-encdesk"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item src-tauri/target/release/reelcore-encdesk.exe "$stage/可乐压制.exe"
+          Copy-Item plugins.json "$stage/"
+          Move-Item runtime "$stage/runtime"
+          7z a -tzip -mx=5 -mcu=on dist/reelcore-encdesk-windows-x64.zip "./$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: dist/reelcore-encdesk-windows-x64.zip
+          retention-days: 14
+
+      - name: 发布 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $zip = "dist/reelcore-encdesk-windows-x64.zip"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  reelcore-encdesk-windows-x64.zip" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
+          } else {
+            gh release create $tag $zip dist/SHA256SUMS.txt --title $tag --generate-notes
+          }
