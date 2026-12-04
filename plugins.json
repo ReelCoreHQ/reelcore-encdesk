@@ -39,9 +39,9 @@
       "version": "cu128",
       "size_hint": "约 2.8 GB",
       "pip_steps": [
-        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu128", "--extra-index-url", "https://pypi.org/simple"]
+        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cu128"]
       ],
-      "verify_py": "import torch, torchvision; ok = (torch.zeros(1, device='cuda') + 1).item() if torch.cuda.is_available() else None; print(torch.__version__, 'cuda=' + str(torch.cuda.is_available()), ok)"
+      "verify_py": "import torch, torchvision; assert torch.cuda.is_available(), 'CUDA 不可用（可能误装了 CPU 版 torch）'; assert (torch.zeros(1, device='cuda') + 1).item() == 1.0; print(torch.__version__, 'cuda=' + str(torch.version.cuda))"
     },
     {
       "name": "torch-cpu",
@@ -54,7 +54,7 @@
       "version": "cpu",
       "size_hint": "约 220 MB",
       "pip_steps": [
-        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu", "--extra-index-url", "https://pypi.org/simple"]
+        ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu"]
       ],
       "verify_py": "import torch, torchvision; print(torch.__version__, 'cpu')"
     },

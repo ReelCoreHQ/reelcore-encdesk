@@ -30,6 +30,14 @@ struct App {
     navigating: AtomicBool,
     return_hash: Mutex<Option<String>>,
     plugin_cancel: Arc<plugins::CancelHandle>,
+    plugin_busy: Arc<AtomicBool>,
+}
+
+struct BusyGuard(Arc<AtomicBool>);
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 fn clamp_zoom(z: f64) -> f64 {
@@ -284,6 +292,10 @@ fn plugin_cancel(app: AppHandle) {
 #[tauri::command]
 async fn plugin_install(app: AppHandle, name: String) -> Result<(), String> {
     let a = app.state::<App>();
+    if a.plugin_busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("已有插件正在后台安装，请等待完成或先取消后再试".into());
+    }
+    let _guard = BusyGuard(a.plugin_busy.clone());
     let manifest_path = a.manifest.clone();
     let p = plugins::manifest(&manifest_path)
         .map_err(|e| e.to_string())?
@@ -321,6 +333,10 @@ async fn plugin_install(app: AppHandle, name: String) -> Result<(), String> {
 #[tauri::command]
 fn plugin_remove(app: AppHandle, name: String) -> Result<(), String> {
     let a = app.state::<App>();
+    if a.plugin_busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("已有插件正在后台安装，请等待完成或先取消后再试".into());
+    }
+    let _guard = BusyGuard(a.plugin_busy.clone());
     if let Some(mut b) = a.backend.lock().unwrap().take() {
         b.stop();
     }
@@ -363,6 +379,7 @@ fn main() {
                 navigating: AtomicBool::new(false),
                 return_hash: Mutex::new(None),
                 plugin_cancel: Arc::new(plugins::CancelHandle::default()),
+                plugin_busy: Arc::new(AtomicBool::new(false)),
             });
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_zoom(init_zoom);
