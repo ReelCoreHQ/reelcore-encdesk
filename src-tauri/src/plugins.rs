@@ -400,13 +400,35 @@ fn install_pip(
         }
     }
 
-    // 去掉与核心 Python 重复的包，避免版本打架
+    // 去掉与核心 Python 重复的包（按分发名与实际顶层导入名，如 pillow → PIL），避免版本打架
     emit_mono(90, "校验运行环境…");
+    let prune_py = concat!(
+        "import importlib.metadata as m, pathlib, shutil, sys\n",
+        "sp = pathlib.Path(sys.argv[1])\n",
+        "core_dists, core_tops = set(), set()\n",
+        "for d in m.distributions():\n",
+        "    name = (d.metadata['Name'] or '').lower().replace('-', '_')\n",
+        "    if name:\n",
+        "        core_dists.add(name)\n",
+        "        core_tops.add(name)\n",
+        "    for line in (d.read_text('top_level.txt') or '').splitlines():\n",
+        "        t = line.strip().lower()\n",
+        "        if t:\n",
+        "            core_tops.add(t)\n",
+        "    for f in (d.files or ()):\n",
+        "        top = f.parts[0].lower() if f.parts else ''\n",
+        "        if top and top != '..' and not top.endswith(('.dist-info', '.data', '.egg-info')):\n",
+        "            core_tops.add(top[:-3] if top.endswith('.py') else top)\n",
+        "for p in list(sp.iterdir()):\n",
+        "    low = p.name.lower()\n",
+        "    if p.is_dir():\n",
+        "        if low in core_tops or (low.endswith('.dist-info') and low.split('-', 1)[0].replace('-', '_') in core_dists):\n",
+        "            shutil.rmtree(p, ignore_errors=True)\n",
+        "    elif p.is_file() and low.endswith('.py') and low[:-3] in core_tops:\n",
+        "        p.unlink(missing_ok=True)\n",
+    );
     let mut prune = Command::new(&py);
-    prune.args([
-        "-X", "utf8", "-c",
-        "import importlib.metadata as m, pathlib, shutil, sys; sp=pathlib.Path(sys.argv[1]); core={(d.metadata['Name'] or '').lower().replace('-','_') for d in m.distributions()}; [shutil.rmtree(p, ignore_errors=True) for p in sp.iterdir() if p.is_dir() and (p.name.lower() in core or any(p.name.lower().startswith(c+'-') and p.name.lower().endswith('.dist-info') for c in core))]",
-    ])
+    prune.args(["-X", "utf8", "-c", prune_py])
     .arg(&sp)
     .env("PYTHONNOUSERSITE", "1")
     .stdin(Stdio::null())
