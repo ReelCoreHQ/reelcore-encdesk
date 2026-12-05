@@ -29,6 +29,20 @@
       "size": 12930288
     },
     {
+      "name": "ocr-gpu",
+      "title": "字幕 OCR（GPU 加速 · DirectML）",
+      "description": "使用 Windows DirectML（onnxruntime-directml）在 NVIDIA / AMD / Intel 显卡上加速中文字幕 RapidOCR 识别，卸载自动回退 CPU。",
+      "kind": "engine",
+      "mode": "pip",
+      "keep_override": true,
+      "version": "dml",
+      "size_hint": "约 20 MB",
+      "pip_steps": [
+        ["numpy<2", "onnxruntime-directml"]
+      ],
+      "verify_py": "import onnxruntime as ort; provs = ort.get_available_providers(); assert 'DmlExecutionProvider' in provs, provs; print('ocr-gpu ok')"
+    },
+    {
       "name": "torch-cuda",
       "title": "PyTorch（NVIDIA CUDA GPU 版）",
       "description": "NVIDIA 显卡 CUDA 加速运行库（torch + torchvision cu128，兼容 RTX 20–50 系列），供 DISTS / DOVER / ColorVideoVDP 等 AI 插件共用。",

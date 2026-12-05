@@ -88,6 +88,8 @@ pub struct Plugin {
     #[serde(default)]
     pub flatten_bin: bool,
     #[serde(default)]
+    pub keep_override: bool,
+    #[serde(default)]
     pub verify_py: String,
 }
 
@@ -401,45 +403,48 @@ fn install_pip(
     }
 
     // 去掉与核心 Python 重复的包（按分发名与实际顶层导入名，如 pillow → PIL），避免版本打架
+    // keep_override=true 时允许故意覆盖核心包（如 onnxruntime-directml）
     emit_mono(90, "校验运行环境…");
-    let prune_py = concat!(
-        "import importlib.metadata as m, pathlib, shutil, sys\n",
-        "sp = pathlib.Path(sys.argv[1])\n",
-        "core_dists, core_tops = set(), set()\n",
-        "for d in m.distributions():\n",
-        "    name = (d.metadata['Name'] or '').lower().replace('-', '_')\n",
-        "    if name:\n",
-        "        core_dists.add(name)\n",
-        "        core_tops.add(name)\n",
-        "    for line in (d.read_text('top_level.txt') or '').splitlines():\n",
-        "        t = line.strip().lower()\n",
-        "        if t:\n",
-        "            core_tops.add(t)\n",
-        "    for f in (d.files or ()):\n",
-        "        top = f.parts[0].lower() if f.parts else ''\n",
-        "        if top and top != '..' and not top.endswith(('.dist-info', '.data', '.egg-info')):\n",
-        "            core_tops.add(top[:-3] if top.endswith('.py') else top)\n",
-        "for p in list(sp.iterdir()):\n",
-        "    low = p.name.lower()\n",
-        "    if p.is_dir():\n",
-        "        if low in core_tops or (low.endswith('.dist-info') and low.split('-', 1)[0].replace('-', '_') in core_dists):\n",
-        "            shutil.rmtree(p, ignore_errors=True)\n",
-        "    elif p.is_file() and low.endswith('.py') and low[:-3] in core_tops:\n",
-        "        p.unlink(missing_ok=True)\n",
-    );
-    let mut prune = Command::new(&py);
-    prune.args(["-X", "utf8", "-c", prune_py])
-    .arg(&sp)
-    .env("PYTHONNOUSERSITE", "1")
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        prune.creation_flags(0x0800_0000);
+    if !p.keep_override {
+        let prune_py = concat!(
+            "import importlib.metadata as m, pathlib, shutil, sys\n",
+            "sp = pathlib.Path(sys.argv[1])\n",
+            "core_dists, core_tops = set(), set()\n",
+            "for d in m.distributions():\n",
+            "    name = (d.metadata['Name'] or '').lower().replace('-', '_')\n",
+            "    if name:\n",
+            "        core_dists.add(name)\n",
+            "        core_tops.add(name)\n",
+            "    for line in (d.read_text('top_level.txt') or '').splitlines():\n",
+            "        t = line.strip().lower()\n",
+            "        if t:\n",
+            "            core_tops.add(t)\n",
+            "    for f in (d.files or ()):\n",
+            "        top = f.parts[0].lower() if f.parts else ''\n",
+            "        if top and top != '..' and not top.endswith(('.dist-info', '.data', '.egg-info')):\n",
+            "            core_tops.add(top[:-3] if top.endswith('.py') else top)\n",
+            "for p in list(sp.iterdir()):\n",
+            "    low = p.name.lower()\n",
+            "    if p.is_dir():\n",
+            "        if low in core_tops or (low.endswith('.dist-info') and low.split('-', 1)[0].replace('-', '_') in core_dists):\n",
+            "            shutil.rmtree(p, ignore_errors=True)\n",
+            "    elif p.is_file() and low.endswith('.py') and low[:-3] in core_tops:\n",
+            "        p.unlink(missing_ok=True)\n",
+        );
+        let mut prune = Command::new(&py);
+        prune.args(["-X", "utf8", "-c", prune_py])
+            .arg(&sp)
+            .env("PYTHONNOUSERSITE", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            prune.creation_flags(0x0800_0000);
+        }
+        let _ = prune.status();
     }
-    let _ = prune.status();
 
     // 导入校验
     if !p.verify_py.trim().is_empty() {
