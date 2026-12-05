@@ -60,10 +60,11 @@ $f = Get-File "https://mediaarea.net/download/binary/mediainfo/24.11/MediaInfo_C
 Copy-Item "$tmp\mi\MediaInfo.exe" "$bin\mediainfo.exe"
 Get-ChildItem "$tmp\mi\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $bin
 
-# dovi_tool / hdr10plus_tool
+# dovi_tool / hdr10plus_tool / uv（Python 包管理与插件极速安装）
 foreach ($t in @(
     @{ n = "dovi_tool"; u = "https://github.com/quietvoid/dovi_tool/releases/download/2.1.2/dovi_tool-2.1.2-x86_64-pc-windows-msvc.zip" },
-    @{ n = "hdr10plus_tool"; u = "https://github.com/quietvoid/hdr10plus_tool/releases/download/1.6.1/hdr10plus_tool-1.6.1-x86_64-pc-windows-msvc.zip" })) {
+    @{ n = "hdr10plus_tool"; u = "https://github.com/quietvoid/hdr10plus_tool/releases/download/1.6.1/hdr10plus_tool-1.6.1-x86_64-pc-windows-msvc.zip" },
+    @{ n = "uv"; u = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-pc-windows-msvc.zip" })) {
     $f = Get-File $t.u
     & $7z x -y "-o$tmp\$($t.n)" $f | Out-Null
     Get-ChildItem -Recurse "$tmp\$($t.n)" -Filter "$($t.n).exe" | Select-Object -First 1 | Copy-Item -Destination $bin

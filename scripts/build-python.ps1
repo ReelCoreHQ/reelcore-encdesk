@@ -25,10 +25,16 @@ tar -xzf $tgz -C $Out          # 解出 python\
 $python = "$Out\python\python.exe"
 & $python --version
 
-# 依赖：pyproject 的 dependencies + 中文 OCR
+# 依赖：pyproject 的 dependencies + 中文 OCR（优先用 uv pip install，无 uv 时回退 pip）
 $deps = & $python -X utf8 -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb'))['project']; print('\n'.join(d['dependencies'] + d['optional-dependencies']['zh-ocr']))" "$Encode\pyproject.toml"
-& $python -X utf8 -m pip install --no-cache-dir --disable-pip-version-check --no-warn-script-location @($deps -split "`n" | Where-Object { $_ })
-if ($LASTEXITCODE) { throw "pip 装依赖失败" }
+$depList = @($deps -split "`n" | Where-Object { $_ })
+$uv = "$Out\tools\bin\uv.exe"
+if (Test-Path $uv) {
+    & $uv pip install --python $python --no-cache @depList
+} else {
+    & $python -X utf8 -m pip install --no-cache-dir --disable-pip-version-check --no-warn-script-location @depList
+}
+if ($LASTEXITCODE) { throw "装 Python 依赖失败" }
 # RapidOCR 第一次用会去下载模型：现在就初始化一次，模型落进安装包
 & $python -X utf8 -c "from rapidocr_onnxruntime import RapidOCR; RapidOCR(); print('RapidOCR 就绪')"
 if ($LASTEXITCODE) { throw "RapidOCR 初始化失败" }

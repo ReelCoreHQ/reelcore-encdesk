@@ -283,7 +283,12 @@ fn install_pip(
     let sp = staging.join("site-packages");
     std::fs::create_dir_all(&sp)?;
 
-    let (http_proxy, _bridge) = match proxy.map(str::trim).filter(|s| !s.is_empty()) {
+    let uv = clean_path(&rt.root.join("tools").join("bin").join("uv.exe"));
+    let use_uv = uv.is_file();
+
+    let raw_proxy = proxy.map(str::trim).filter(|s| !s.is_empty());
+    let (http_proxy, _bridge) = match raw_proxy {
+        Some(raw) if use_uv => (Some(raw.to_string()), None),
         Some(raw) => {
             let (hp, b) = crate::proxy::for_python(raw)?;
             (Some(hp), b)
@@ -296,7 +301,7 @@ fn install_pip(
     let log_path = data.join("logs").join("plugin.log");
     let mut log_fh = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).ok();
     if let Some(ref mut f) = log_fh {
-        let _ = writeln!(f, "\n===== 安装插件 {} =====", p.name);
+        let _ = writeln!(f, "\n===== 安装插件 {} ({}) =====", p.name, if use_uv { "uv" } else { "pip" });
     }
 
     progress(5, 100, "解析依赖…");
@@ -312,27 +317,44 @@ fn install_pip(
         if cancel.is_canceled() {
             anyhow::bail!("已取消安装");
         }
-        let mut cmd = Command::new(&py);
-        cmd.args([
-            "-X", "utf8", "-m", "pip", "install",
-            "--no-cache-dir", "--disable-pip-version-check", "--no-warn-script-location",
-            "--progress-bar", "off",
-            "--target",
-        ])
-        .arg(&sp)
-        .args(batch)
-        .env("PYTHONUTF8", "1")
-        .env("PYTHONNOUSERSITE", "1")
-        .env("PYTHONUNBUFFERED", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        let mut cmd = if use_uv {
+            let mut c = Command::new(&uv);
+            c.args(["pip", "install", "--python"])
+                .arg(&py)
+                .args(["--target"])
+                .arg(&sp)
+                .args(["--no-cache", "--color", "never", "--no-progress"])
+                .args(batch);
+            c
+        } else {
+            let mut c = Command::new(&py);
+            c.args([
+                "-X", "utf8", "-m", "pip", "install",
+                "--no-cache-dir", "--disable-pip-version-check", "--no-warn-script-location",
+                "--progress-bar", "off",
+                "--target",
+            ])
+            .arg(&sp)
+            .args(batch);
+            c
+        };
+        cmd.env("PYTHONUTF8", "1")
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONUNBUFFERED", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
         for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
             cmd.env_remove(k);
         }
         if let Some(ref hp) = http_proxy {
-            cmd.env("HTTP_PROXY", hp).env("HTTPS_PROXY", hp).env("http_proxy", hp).env("https_proxy", hp);
+            cmd.env("HTTP_PROXY", hp)
+                .env("HTTPS_PROXY", hp)
+                .env("ALL_PROXY", hp)
+                .env("http_proxy", hp)
+                .env("https_proxy", hp)
+                .env("all_proxy", hp);
         }
         #[cfg(windows)]
         {
@@ -342,63 +364,127 @@ fn install_pip(
 
         let mut child = cmd.spawn()?;
         cancel.set_pid(Some(child.id()));
-        let stderr = child.stderr.take();
-        let err_thread = std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(mut e) = stderr {
-                let _ = e.read_to_string(&mut s);
+        if use_uv {
+            // uv 把解析/下载/安装进度写到 stderr
+            let stdout = child.stdout.take();
+            let out_thread = std::thread::spawn(move || {
+                let mut s = String::new();
+                if let Some(mut o) = stdout {
+                    let _ = o.read_to_string(&mut s);
+                }
+                s
+            });
+            let mut err_lines: Vec<String> = Vec::new();
+            let mut uv_total: u64 = 0;
+            if let Some(err) = child.stderr.take() {
+                for line in BufReader::new(err).lines().map_while(Result::ok) {
+                    if cancel.is_canceled() {
+                        break;
+                    }
+                    if let Some(ref mut f) = log_fh {
+                        let _ = writeln!(f, "{line}");
+                    }
+                    let t = line.trim();
+                    if t.is_empty() {
+                        continue;
+                    }
+                    err_lines.push(t.to_string());
+                    if let Some(rest) = t.strip_prefix("Resolved ") {
+                        if let Some(n) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                            uv_total = n;
+                            emit_mono(15, &format!("已解析 {n} 个包，正在下载…"));
+                        }
+                    } else if t.starts_with("Downloading ") || t.starts_with("Downloaded ") {
+                        downloaded += 1;
+                        let tot = uv_total.max(downloaded);
+                        let pct = (18 + downloaded * 54 / tot.max(1)).min(74);
+                        emit_mono(pct, &format!("下载组件 {downloaded} / {tot} 个包…"));
+                    } else if let Some(rest) = t.strip_prefix("Prepared ") {
+                        if let Some(n) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                            emit_mono(76, &format!("已准备 {n} 个包，正在安装…"));
+                        }
+                    } else if let Some(rest) = t.strip_prefix("Installed ") {
+                        if let Some(n) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+                            emit_mono(85, &format!("已安装 {n} 个包…"));
+                        }
+                    }
+                }
             }
-            s
-        });
-        let mut tail = String::new();
-        if let Some(out) = child.stdout.take() {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if cancel.is_canceled() {
-                    break;
+            let status = child.wait()?;
+            cancel.set_pid(None);
+            let _ = out_thread.join();
+            if cancel.is_canceled() {
+                anyhow::bail!("已取消安装");
+            }
+            if !status.success() {
+                let detail = err_lines
+                    .iter()
+                    .rev()
+                    .find(|l| l.starts_with("error:") || l.starts_with("  ×") || l.starts_with("×"))
+                    .or_else(|| err_lines.last())
+                    .map(|s| s.as_str())
+                    .unwrap_or("uv 安装失败");
+                anyhow::bail!("安装失败（详见 logs/plugin.log）：{detail}");
+            }
+        } else {
+            let stderr = child.stderr.take();
+            let err_thread = std::thread::spawn(move || {
+                let mut s = String::new();
+                if let Some(mut e) = stderr {
+                    let _ = e.read_to_string(&mut s);
                 }
-                if let Some(ref mut f) = log_fh {
-                    let _ = writeln!(f, "{line}");
-                }
-                let t = line.trim();
-                if t.is_empty() {
-                    continue;
-                }
-                tail = t.to_string();
-                if t.starts_with("Collecting ") {
-                    collected += 1;
-                    let pct = (10 + downloaded * 60 / collected.max(1)).min(72);
-                    emit_mono(pct, &format!("下载组件 {downloaded} / {collected} 个包…"));
-                } else if t.starts_with("Downloading ") {
-                    downloaded += 1;
-                    let total = collected.max(downloaded);
-                    let pct = (10 + downloaded * 62 / total.max(1)).min(74);
-                    emit_mono(pct, &format!("下载组件 {downloaded} / {total} 个包…"));
-                } else if let Some(rest) = t.strip_prefix("Installing collected packages:") {
-                    let n = rest.split(',').filter(|s| !s.trim().is_empty()).count();
-                    emit_mono(80, &format!("正在安装 {n} 个包…"));
+                s
+            });
+            let mut tail = String::new();
+            if let Some(out) = child.stdout.take() {
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    if cancel.is_canceled() {
+                        break;
+                    }
+                    if let Some(ref mut f) = log_fh {
+                        let _ = writeln!(f, "{line}");
+                    }
+                    let t = line.trim();
+                    if t.is_empty() {
+                        continue;
+                    }
+                    tail = t.to_string();
+                    if t.starts_with("Collecting ") {
+                        collected += 1;
+                        let pct = (10 + downloaded * 60 / collected.max(1)).min(72);
+                        emit_mono(pct, &format!("下载组件 {downloaded} / {collected} 个包…"));
+                    } else if t.starts_with("Downloading ") {
+                        downloaded += 1;
+                        let total = collected.max(downloaded);
+                        let pct = (10 + downloaded * 62 / total.max(1)).min(74);
+                        emit_mono(pct, &format!("下载组件 {downloaded} / {total} 个包…"));
+                    } else if let Some(rest) = t.strip_prefix("Installing collected packages:") {
+                        let n = rest.split(',').filter(|s| !s.trim().is_empty()).count();
+                        emit_mono(80, &format!("正在安装 {n} 个包…"));
+                    }
                 }
             }
-        }
-        let status = child.wait()?;
-        cancel.set_pid(None);
-        let err_text = err_thread.join().unwrap_or_default();
-        if let Some(ref mut f) = log_fh {
-            if !err_text.trim().is_empty() {
-                let _ = writeln!(f, "[stderr]\n{err_text}");
+            let status = child.wait()?;
+            cancel.set_pid(None);
+            let err_text = err_thread.join().unwrap_or_default();
+            if let Some(ref mut f) = log_fh {
+                if !err_text.trim().is_empty() {
+                    let _ = writeln!(f, "[stderr]\n{err_text}");
+                }
             }
-        }
-        if cancel.is_canceled() {
-            anyhow::bail!("已取消安装");
-        }
-        if !status.success() {
-            let detail = err_text
-                .lines()
-                .rev()
-                .find(|l| l.trim().starts_with("ERROR:"))
-                .or_else(|| err_text.lines().rev().find(|l| !l.trim().is_empty() && !l.trim().starts_with("[notice]")))
-                .unwrap_or(tail.as_str())
-                .trim();
-            anyhow::bail!("安装失败（详见 logs/plugin.log）：{detail}");
+            if cancel.is_canceled() {
+                anyhow::bail!("已取消安装");
+            }
+            if !status.success() {
+                let detail = err_text
+                    .lines()
+                    .rev()
+                    .find(|l| l.trim().starts_with("ERROR:"))
+                    .or_else(|| err_text.lines().rev().find(|l| !l.trim().is_empty() && !l.trim().starts_with("[notice]")))
+                    .unwrap_or(tail.as_str())
+                    .trim();
+                anyhow::bail!("安装失败（详见 logs/plugin.log）：{detail}");
+            }
         }
     }
 
