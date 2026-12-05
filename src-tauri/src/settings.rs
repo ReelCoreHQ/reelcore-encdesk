@@ -24,6 +24,13 @@ pub struct ProxyServices {
     pub plugins: bool,
 }
 
+fn default_one() -> u8 {
+    1
+}
+fn default_min_free() -> u32 {
+    120
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EncodeSettings {
@@ -44,6 +51,15 @@ pub struct EncodeSettings {
     pub quality_enforce: bool,
     /// 去色带（VapourSynth + f3kdb，仅 CPU x265）
     pub deband: bool,
+    /// 并行槽位：磁盘 IO / CPU（音频+字幕+软编）/ GPU 硬编，以及 work 盘最小预留空间（GiB）
+    #[serde(default = "default_one")]
+    pub slots_io: u8,
+    #[serde(default = "default_one")]
+    pub slots_cpu: u8,
+    #[serde(default = "default_one")]
+    pub slots_gpu: u8,
+    #[serde(default = "default_min_free")]
+    pub min_work_free_gib: u32,
 }
 
 impl Default for EncodeSettings {
@@ -57,6 +73,10 @@ impl Default for EncodeSettings {
             bitrate_profile: "standard".into(),
             quality_enforce: false,
             deband: false,
+            slots_io: 1,
+            slots_cpu: 1,
+            slots_gpu: 1,
+            min_work_free_gib: 120,
         }
     }
 }

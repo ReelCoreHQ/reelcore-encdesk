@@ -107,7 +107,17 @@ pub fn write_config(rt: &Runtime, data: &Path, st: &Settings, port: u16) -> anyh
     p["discs"] = value(s(&w.join("discs")));
     p["release"] = value(s(&w.join("release")));
 
-    table(&mut doc, "worker")["backend"] = value("process");
+    let worker = table(&mut doc, "worker");
+    worker["backend"] = value("process");
+    if !worker.contains_key("slots") {
+        worker["slots"] = Item::Table(Table::new());
+    }
+    if let Some(slots) = worker["slots"].as_table_mut() {
+        slots["io"] = value(st.encode.slots_io.clamp(1, 4) as i64);
+        slots["cpu"] = value(st.encode.slots_cpu.clamp(1, 4) as i64);
+        slots["gpu"] = value(st.encode.slots_gpu.clamp(1, 4) as i64);
+        slots["min_work_free_gib"] = value(st.encode.min_work_free_gib as i64);
+    }
 
     let web = table(&mut doc, "web");
     web["enabled"] = value(true);

@@ -86,6 +86,42 @@
     </div>
   </section>
 
+  <section>
+    <div class="card-head">
+      <h2 class="title-row">并行槽位（Slot）<button type="button" class="tip" data-tip="按硬件资源分槽并行：GPU 压片时下一部片可同时拆流、转音频和 OCR 翻译，互不阻塞。RTX 4070 SUPER 具备双 NVENC，GPU 槽可设为 2。" aria-label="说明">?</button></h2>
+    </div>
+    <div class="opt-grid">
+      <div class="opt-row">
+        <span class="lbl-row">磁盘 I/O 槽<button type="button" class="tip" data-tip="拆流 / 封装 / 质检 / 打包的并发数。机械硬盘建议 1，NVMe 固态可设为 2。" aria-label="说明">?</button></span>
+        <div id="seg_slots_io" class="seg" role="tablist">
+          <button type="button" data-val="1">1</button>
+          <button type="button" data-val="2">2</button>
+          <button type="button" data-val="3">3</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">CPU / 字幕音频槽<button type="button" class="tip" data-tip="音频转码、字幕 OCR/翻译与 CPU 软编的并发数。与 GPU 硬编互不占用。" aria-label="说明">?</button></span>
+        <div id="seg_slots_cpu" class="seg" role="tablist">
+          <button type="button" data-val="1">1</button>
+          <button type="button" data-val="2">2</button>
+          <button type="button" data-val="3">3</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">GPU 硬编槽<button type="button" class="tip" data-tip="NVENC / QSV / AMF 硬件编码的并发数。RTX 4070 SUPER 有双 NVENC 引擎，可设为 2 同时压两部片。" aria-label="说明">?</button></span>
+        <div id="seg_slots_gpu" class="seg" role="tablist">
+          <button type="button" data-val="1">1</button>
+          <button type="button" data-val="2">2</button>
+          <button type="button" data-val="3">3</button>
+        </div>
+      </div>
+      <div class="opt-row">
+        <span class="lbl-row">拆流最小预留空间（GiB）<button type="button" class="tip" data-tip="并行时 work 盘剩余空间低于该值会暂缓给新任务拆流，优先把已拆流的任务压完腾空间，防止爆盘；填 0 表示不限制。" aria-label="说明">?</button></span>
+        <input id="min_work_free_gib" type="number" min="0" step="10" style="width:110px">
+      </div>
+    </div>
+  </section>
+
   <div class="row sticky">
     <button id="save">保存并重启后台</button>
     <span id="saved" class="muted"></span>
@@ -119,6 +155,10 @@ let state = {
   bitrate_profile: "standard",
   quality_enforce: false,
   deband: false,
+  slots_io: 1,
+  slots_cpu: 1,
+  slots_gpu: 1,
+  min_work_free_gib: 120,
 };
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -169,13 +209,22 @@ const syncers = [
   wireSeg("seg_bitrate", () => state.bitrate_profile, v => { state.bitrate_profile = v; }),
   wireSeg("seg_enforce", () => state.quality_enforce, v => { state.quality_enforce = v === "true"; }),
   wireSeg("seg_deband", () => state.deband, v => { state.deband = v === "true"; }),
+  wireSeg("seg_slots_io", () => state.slots_io, v => { state.slots_io = Number(v) || 1; }),
+  wireSeg("seg_slots_cpu", () => state.slots_cpu, v => { state.slots_cpu = Number(v) || 1; }),
+  wireSeg("seg_slots_gpu", () => state.slots_gpu, v => { state.slots_gpu = Number(v) || 1; }),
 ];
+
+$("min_work_free_gib").oninput = () => {
+  const n = parseInt($("min_work_free_gib").value, 10);
+  state.min_work_free_gib = Number.isFinite(n) && n >= 0 ? n : 0;
+};
 
 function renderAll() {
   const isHw = state.backend !== "cpu";
   renderEngines();
   $("hw_opts").hidden = !isHw;
   $("row_fhd_cpu").hidden = isHw;
+  $("min_work_free_gib").value = String(state.min_work_free_gib ?? 120);
   for (const fn of syncers) fn();
 }
 
