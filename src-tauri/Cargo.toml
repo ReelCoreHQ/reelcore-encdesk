@@ -1,6 +1,6 @@
 [package]
 name = "reelcore-encdesk"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
 description = "reelcore-encode 的 Windows 桌面版"
 
