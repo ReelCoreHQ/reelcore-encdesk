@@ -70,6 +70,11 @@ foreach ($t in @(
     Get-ChildItem -Recurse "$tmp\$($t.n)" -Filter "$($t.n).exe" | Select-Object -First 1 | Copy-Item -Destination $bin
 }
 
+# alass（无原盘英文字幕时按音频 VAD 自动对轴）
+$f = Get-File "https://github.com/kaegi/alass/releases/download/v2.0.0/alass-windows64.zip"
+& $7z x -y "-o$tmp\alass" $f | Out-Null
+Get-ChildItem -Recurse "$tmp\alass" -Filter "alass-cli.exe" | Select-Object -First 1 | Copy-Item -Destination "$bin\alass.exe"
+
 # Tesseract（UB Mannheim 的 NSIS 安装包，用 7z 解开；只留英文模型）
 $f = Get-File "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
 & $7z x -y "-o$tmp\tess" $f | Out-Null
